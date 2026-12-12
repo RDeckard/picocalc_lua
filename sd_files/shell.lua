@@ -54,13 +54,14 @@
   with a traceback, and unloads any modules the command
   loaded unless keep_modules is set.
 
-  External command files are run once at startup to
-  collect the fields above; the run function itself is
-  then discarded and the file is loaded again each time
-  the command executes, so idle commands cost no heap.
-  Set resident = true on a command, or
-  config.lazy_commands = false for all of them, to keep
-  bodies loaded instead.
+  External command files are run once at startup, and
+  of each only its name, aliases, category, help line
+  and what completing its arguments needs (args, flags,
+  complete) are kept. The file is loaded again each time
+  the command runs or help is asked for it, so an idle
+  command costs little heap. Set resident = true on a
+  command, or config.lazy_commands = false for all of
+  them, to keep whole commands loaded instead.
 
 ]]
 
@@ -233,6 +234,14 @@ end
 -- print the usage line for a command (by name or definition)
 function shell:usage(cmd, why)
   local def = type(cmd) == "table" and cmd or self.commands[cmd]
+
+  -- the entry kept for an external command does not hold its usage text
+  if def and not def.run then
+    local ok, full = pcall(self.definition, self, def)
+    if ok then
+      def = full
+    end
+  end
 
   if why then
     term.write(c.red .. "Error: " .. c.white .. why .. "\n")
@@ -703,23 +712,24 @@ end
 
 -- command registration
 
--- register a command; file is set for commands indexed from disk
-function shell:register(cmd_def, file)
+-- build a command's full definition from the table its file or the built-in
+-- list gives; returns nil and the reason for a table that is not a command
+function shell:define(cmd_def, file)
   if type(cmd_def) ~= "table" then
-    return self:error("Invalid command definition")
+    return nil, "Invalid command definition"
   end
 
   if not cmd_def.name then
-    return self:error("Command must have a name")
+    return nil, "Command must have a name"
   end
 
   if not cmd_def.run then
-    return self:error("Command '" .. cmd_def.name .. "' must have a 'run' function")
+    return nil, "Command '" .. cmd_def.name .. "' must have a 'run' function"
   end
 
   local spec, spec_err = parse_spec(cmd_def.args)
   if spec_err then
-    return self:error("Command '" .. cmd_def.name .. "': " .. spec_err)
+    return nil, "Command '" .. cmd_def.name .. "': " .. spec_err
   end
 
   local def = {
@@ -745,22 +755,53 @@ function shell:register(cmd_def, file)
     def.flags = (def.flags or "") .. "p"
   end
 
-  -- drop the body so the chunk can be collected; execute reloads it from file
-  if file and self.config.lazy_commands and not def.resident then
-    def.run = nil
-  end
-
-  self.commands[def.name] = def
-
-  -- register aliases
   for _, alias in ipairs(cmd_def.aliases or {}) do
     if alias ~= "" then
-      self.commands[alias] = def
       table.insert(def.aliases, alias)
     end
   end
 
+  return def
+end
+
+-- register a command; file is set for commands indexed from disk
+function shell:register(cmd_def, file)
+  local def, err = self:define(cmd_def, file)
+  if not def then
+    return self:error(err)
+  end
+
+  -- of an external command only what listing it and completing its arguments
+  -- need is kept, so the rest of its file can be collected; shell:definition
+  -- reads the file again when the command is run or asked about
+  local entry = def
+  if file and self.config.lazy_commands and not def.resident then
+    entry = { name = def.name, file = file, category = def.category, help = def.help }
+    if def.spec then entry.spec = def.spec end
+    if def.flags then entry.flags = def.flags end
+    if def.complete then entry.complete = def.complete end
+  end
+
+  self.commands[def.name] = entry
+  for _, alias in ipairs(def.aliases) do
+    self.commands[alias] = entry
+  end
+
   return true
+end
+
+-- the full definition of a registered command, read from its file when only
+-- an index entry is held for it
+function shell:definition(entry)
+  if entry.run then
+    return entry
+  end
+
+  local def, err = self:define(dofile(entry.file), entry.file)
+  if not def then
+    error("'" .. entry.file .. "': " .. err, 0)
+  end
+  return def
 end
 
 -- load external commands from directory
@@ -934,69 +975,50 @@ function shell:report_failure(msg)
   self:error("Command failed: " .. msg)
 end
 
--- load the run function of an indexed command from its file
-function shell:load_body(def)
-  local mod = dofile(def.file)
-  if type(mod) ~= "table" or type(mod.run) ~= "function" then
-    error("'" .. def.file .. "' did not return a command table")
-  end
-  if def.resident then
-    def.run = mod.run
-  end
-  return mod.run
-end
-
 -- execute a command
 function shell:execute(cmd, args, raw_input)
   if not cmd then return end
   args = args or {}
 
-  local def = self.commands[cmd]
-  if not def then
+  local entry = self.commands[cmd]
+  if not entry then
     self:error("Unknown command: " .. cmd)
     term.write("Type 'help' for available commands\n")
     self.last_status = false
     return false
   end
 
+  -- taken before the command's file is read, so modules the file requires are unloaded too
+  local loaded_before = {}
+  for name in pairs(package.loaded) do
+    loaded_before[name] = true
+  end
+
   local status = false
-  if self:prepare_args(def, args, raw_input) then
+  local found, def = xpcall(self.definition, trace_handler, self, entry)
+  if not found then
+    self:report_failure(def)
+    def = nil
+  elseif self:prepare_args(def, args, raw_input) then
     local pager, failed
     if def.pager and args.flags.p then
-      -- required before the snapshot below so it stays resident once used
       local ok, result = pcall(require, "lua/shell/modules/pager")
       if ok then
         pager = result
+        -- stays resident once used
+        loaded_before["lua/shell/modules/pager"] = true
       else
         failed = true
         self:report_failure(result)
       end
     end
 
-    local loaded_before = {}
-    if not def.keep_modules then
-      for name in pairs(package.loaded) do
-        loaded_before[name] = true
-      end
-    end
-
-    -- the body is loaded after the snapshot so modules it requires are unloaded too
-    local run = def.run
-    if not run and not failed then
-      local ok, result = xpcall(self.load_body, trace_handler, self, def)
-      if ok then
-        run = result
-      else
-        self:report_failure(result)
-      end
-    end
-
-    if run and not failed then
+    if not failed then
       local ok, result
       if pager then
-        ok, result = pager.run(run, args, self, raw_input)
+        ok, result = pager.run(def.run, args, self, raw_input)
       else
-        ok, result = xpcall(run, trace_handler, args, self, raw_input)
+        ok, result = xpcall(def.run, trace_handler, args, self, raw_input)
       end
       if ok then
         status = result ~= false
@@ -1004,12 +1026,12 @@ function shell:execute(cmd, args, raw_input)
         self:report_failure(result)
       end
     end
+  end
 
-    if not def.keep_modules then
-      for name in pairs(package.loaded) do
-        if not loaded_before[name] then
-          package.loaded[name] = nil
-        end
+  if not (def and def.keep_modules) then
+    for name in pairs(package.loaded) do
+      if not loaded_before[name] then
+        package.loaded[name] = nil
       end
     end
   end
@@ -1096,10 +1118,11 @@ local builtin_commands = {
       end
 
       -- check if query matches a command
-      local def = sh.commands[query]
-      if not def then
+      local entry = sh.commands[query]
+      if not entry then
         return sh:error("Unknown command or category: " .. query)
       end
+      local def = sh:definition(entry)
 
       term.write(def.help .. "\n")
       if #def.aliases > 0 then
