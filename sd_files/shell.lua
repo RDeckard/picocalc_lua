@@ -106,7 +106,8 @@ local shell = {
     lazy_commands = true,
     -- collector settings applied at startup; see shell:apply_gc
     gc = {
-      mode = "incremental",
+      mode = "generational",
+      -- used when a program switches the collector to incremental
       pause = 120,
       stepmul = 600,
     },

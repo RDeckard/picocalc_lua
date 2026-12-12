@@ -198,6 +198,8 @@ void lua_main() {
 
 	cstack_init();
 	L = luaL_newstate();
+	// collecting the newest objects often keeps more of the heap free, for less work, than the incremental defaults
+	lua_gc(L, LUA_GCGEN);
 	// raising the error from the keyboard callback itself hangs, so a hook does it
 	lua_sethook(L, lua_interrupt, LUA_MASKCOUNT, INTERRUPT_COUNT);
 	luaL_openselectedlibs(L, ~LUA_IOLIBK, 0);
