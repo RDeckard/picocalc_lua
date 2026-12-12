@@ -14,7 +14,10 @@ return {
     local f <close> = fs.open(args.v[1], "r")
 
     -- assumes lines average under 80 bytes; longer lines yield fewer than n
-    f:seek("end", -80 * num_lines)
+    local start = fs.getSize(args.v[1]) - 80 * num_lines
+    if start > 0 then
+      f:seek("set", start)
+    end
     local lines = {}
     while true do
       local line = f:readLine()

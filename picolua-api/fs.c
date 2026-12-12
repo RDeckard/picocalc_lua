@@ -150,30 +150,23 @@ static int l_fs_seek(lua_State* L) {
 	static const char *const modenames[] = {"set", "cur", "end", NULL};
 	FIL* fp = checkfile(L);
 	int op = 1;
-	FSIZE_t offset = 0;
+	lua_Integer offset = 0;
 	if (lua_type(L, 2) == LUA_TNUMBER) {
 		offset = luaL_optinteger(L, 2, 0);
 	} else {
 		op = luaL_checkoption(L, 2, "cur", modenames);
 		offset = luaL_optinteger(L, 3, 0);
 	}
-	FRESULT result;
 
-	if (offset != 0) {
-		switch (mode[op]) {
-			case SEEK_SET:
-				result = f_lseek(fp, offset);
-				break;
-			case SEEK_CUR:
-				result = f_lseek(fp, fp->fptr + offset);
-				break;
-			case SEEK_END:
-				result = f_lseek(fp, f_size(fp) + offset);
-				break;
-			default:
-				return luaL_error(L, "bad argument #1 to 'seek'");
-		}
-	
+	// signed and wider than a file position, so a place before the start of the file shows as
+	// negative instead of wrapping round to one far past the end
+	int64_t target = offset;
+	if (mode[op] == SEEK_CUR) target += fp->fptr;
+	else if (mode[op] == SEEK_END) target += f_size(fp);
+	if (target < 0) return luaL_error(L, "seek to before the start of the file");
+
+	if ((FSIZE_t)target != fp->fptr) {
+		FRESULT result = f_lseek(fp, (FSIZE_t)target);
 		if (result != FR_OK) return luaL_error(L, fs_error_strings[result]);
 	}
 
@@ -300,28 +293,42 @@ static int l_fs_rename(lua_State* L) {
 	return 0;
 }
 
+#define COPY_BUFFER_SIZE 8192
+
 static int l_fs_copy(lua_State* L) {
 	const char* src_path = luaL_checkstring(L, 1);
 	const char* tgt_path = luaL_checkstring(L, 2);
 	FIL src, tgt;
 	FRESULT result;
-	char buffer[8192];
-	UINT read;
+	UINT read, written;
+	// from Lua's heap: on the C stack it would leave too little for the calls below it
+	char* buffer = lua_newuserdatauv(L, COPY_BUFFER_SIZE, 0);
 
 	result = f_open(&src, src_path, FA_READ);
 	if (result != FR_OK) return luaL_error(L, fs_error_strings[result]);
 	result = f_open(&tgt, tgt_path, FA_CREATE_NEW | FA_WRITE);
-	if (result != FR_OK) return luaL_error(L, fs_error_strings[result]);
+	if (result != FR_OK) {
+		f_close(&src);
+		return luaL_error(L, fs_error_strings[result]);
+	}
 
-	while(!f_eof(&src)) {
-		result = f_read(&src, buffer, sizeof(buffer), &read);
-		if (result != FR_OK) return luaL_error(L, fs_error_strings[result]);
-		result = f_write(&tgt, buffer, read, NULL);
-		if (result != FR_OK) return luaL_error(L, fs_error_strings[result]);
+	bool full = false;
+	while (result == FR_OK && !full && !f_eof(&src)) {
+		result = f_read(&src, buffer, COPY_BUFFER_SIZE, &read);
+		if (result != FR_OK) break;
+		result = f_write(&tgt, buffer, read, &written);
+		// a full card is not an error to FatFs: it writes what fits
+		full = result == FR_OK && written < read;
 	}
 
 	f_close(&src);
-	f_close(&tgt);
+	FRESULT closed = f_close(&tgt);
+	if (result == FR_OK) result = closed;
+	if (result != FR_OK || full) {
+		// the target was created by this call, so nothing older is lost with it
+		f_unlink(tgt_path);
+		return luaL_error(L, full ? "the card is full" : fs_error_strings[result]);
+	}
 
 	return 0;
 }

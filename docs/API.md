@@ -472,7 +472,7 @@ Moves a path to another, can be used to rename files
 2. `target : string` - Destination of the new path
 
 ## `copy(source, target)`
-Copies a file to another, does not work on directories
+Copies a file to another, does not work on directories. Raises an error if the target already exists, or if the card fills up, in which case the incomplete copy is deleted
 
 **Parameters**
 1. `source : string` - File to be copied
@@ -515,6 +515,8 @@ Seek to a new position within the file. The new position is an offset given by o
 * `"set"`: `offset` is relative to the beginning of the file.
 * `"cur"`: Relative to the current position. This is the default.
 * `"end"`: Relative to the end of the file.
+
+A position before the start of the file raises an error and leaves the position where it was. A position past the end stops at the end of a file open for reading, and extends a file open for writing.
 
 **Parameters**
 1. `whence : string` - Where the offset is relative to
