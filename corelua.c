@@ -110,6 +110,65 @@ void lua_interrupt(lua_State *L, lua_Debug *ar) {
 	}
 }
 
+// lower makes Break more responsive, and as low as 10 costs little speed
+#define INTERRUPT_COUNT 50
+
+// the function Lua's debug library installs to run a script's hook
+static lua_Hook script_hook;
+
+static void chained_hook(lua_State *L, lua_Debug *ar) {
+	lua_interrupt(L, ar);
+	script_hook(L, ar);
+}
+
+static lua_State* hook_thread(lua_State *L) {
+	return lua_isthread(L, 1) ? lua_tothread(L, 1) : L;
+}
+
+// Break, screenshots and timers are delivered by lua_interrupt as a hook, which a script's own
+// hook would replace and clearing it would remove, so it runs ahead of a script's hook and goes
+// back in when a script clears its own
+static int l_sethook(lua_State *L) {
+	lua_State *target = hook_thread(L);
+	int nargs = lua_gettop(L);
+	lua_pushvalue(L, lua_upvalueindex(1));
+	lua_insert(L, 1);
+	lua_call(L, nargs, 0);
+	lua_Hook hook = lua_gethook(target);
+	if (hook == NULL) lua_sethook(target, lua_interrupt, LUA_MASKCOUNT, INTERRUPT_COUNT);
+	else {
+		script_hook = hook;
+		lua_sethook(target, chained_hook, lua_gethookmask(target), lua_gethookcount(target));
+	}
+	return 0;
+}
+
+// the debug library only reports a script's hook while its own function is the one installed
+static int l_gethook(lua_State *L) {
+	lua_State *target = hook_thread(L);
+	bool chained = lua_gethook(target) == chained_hook;
+	int mask = lua_gethookmask(target), count = lua_gethookcount(target);
+	if (chained) lua_sethook(target, script_hook, mask, count);
+	int nargs = lua_gettop(L);
+	lua_pushvalue(L, lua_upvalueindex(1));
+	lua_insert(L, 1);
+	int status = lua_pcall(L, nargs, LUA_MULTRET, 0);
+	if (chained) lua_sethook(target, chained_hook, mask, count);
+	if (status != LUA_OK) return lua_error(L);
+	return lua_gettop(L);
+}
+
+static void wrap_debug_hooks(lua_State *L) {
+	lua_getglobal(L, "debug");
+	lua_getfield(L, -1, "sethook");
+	lua_pushcclosure(L, l_sethook, 1);
+	lua_setfield(L, -2, "sethook");
+	lua_getfield(L, -1, "gethook");
+	lua_pushcclosure(L, l_gethook, 1);
+	lua_setfield(L, -2, "gethook");
+	lua_pop(L, 1);
+}
+
 void lua_pre_script(lua_State *L) {
 	keyboard_set_interrupt_callback(keyboard_interrupt);
 }
@@ -139,11 +198,10 @@ void lua_main() {
 
 	cstack_init();
 	L = luaL_newstate();
-	// i keep fussing with this value but as low as 10 doesn't seem to give much or any performance downgrade
-	// lower makes interrupt more responsive
-	// instant interrupt (calling luaG_runerror inside keyboard_interrupt) causes hang
-	lua_sethook(L, lua_interrupt, LUA_MASKCOUNT, 50);
+	// raising the error from the keyboard callback itself hangs, so a hook does it
+	lua_sethook(L, lua_interrupt, LUA_MASKCOUNT, INTERRUPT_COUNT);
 	luaL_openselectedlibs(L, ~LUA_IOLIBK, 0);
+	wrap_debug_hooks(L);
 
 	keyboard_set_screenshot_callback(keyboard_screenshot);
 	keyboard_set_idle_callback(keyboard_idle);

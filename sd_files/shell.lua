@@ -1015,6 +1015,9 @@ function shell:execute(cmd, args, raw_input)
   end
   self.last_status = status
 
+  -- a hook the program left set would go on running in the shell
+  debug.sethook()
+
   -- blit buffer if in buffer mode (for screenshot support)
   if _G._buffer_mode_blit then
     draw.blitBuffer()
