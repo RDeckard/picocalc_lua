@@ -12,6 +12,7 @@
 #include "lwip/udp.h"
 #include "lwip/dns.h"
 #include "lwip/pbuf.h"
+#include "lwip/mem.h"
 #include "lwip/ip_addr.h"
 #include "lwip/raw.h"
 #include "lwip/icmp.h"
@@ -44,6 +45,62 @@ static size_t recv_buf_read(socket_handle_t* sock, uint8_t* data, size_t maxlen)
     return read;
 }
 
+// how many packets from the pool a backlog may hold before they are copied out of it
+#define BACKLOG_MAX_POOL_PBUFS 3
+
+// lwIP's heap also has to hold a TLS session, so the backlogs of all sockets may take only
+// what is left of it beside a session at its largest
+#define TLS_HEAP_PEAK (44 * 1024)
+#define BACKLOG_HEAP_MAX (MEM_SIZE - TLS_HEAP_PEAK)
+
+typedef struct {
+    struct pbuf_custom pc;
+    u16_t size;
+} backlog_block_t;
+
+static size_t backlog_heap_used;
+
+static void backlog_block_free(struct pbuf* p) {
+    backlog_heap_used -= ((backlog_block_t*)p)->size;
+    mem_free(p);
+}
+
+static struct pbuf* backlog_block_new(const struct pbuf* from) {
+    u16_t size = from->tot_len;
+    if (backlog_heap_used + size > BACKLOG_HEAP_MAX) return NULL;
+    backlog_block_t* block = mem_malloc(sizeof(backlog_block_t) + size);
+    if (block == NULL) return NULL;
+    block->pc.custom_free_function = backlog_block_free;
+    block->size = size;
+    backlog_heap_used += size;
+    struct pbuf* p = pbuf_alloced_custom(PBUF_RAW, size, PBUF_RAM, &block->pc, block + 1, size);
+    pbuf_copy_partial(from, p->payload, size, 0);
+    return p;
+}
+
+static bool pbuf_from_pool(const struct pbuf* p) {
+    return (p->type_internal & PBUF_TYPE_ALLOC_SRC_MASK) == PBUF_TYPE_ALLOC_SRC_MASK_STD_MEMP_PBUF_POOL;
+}
+
+// copies the pool packets at the end of the backlog into one block from lwIP's heap, so that a
+// reader that lags does not hold the pool the next packets have to come from
+static void compact_pending_pbuf(socket_handle_t* sock) {
+    struct pbuf* before = NULL;
+    struct pbuf* p = sock->pending_pbuf;
+    while (p != NULL && !pbuf_from_pool(p)) {
+        before = p;
+        p = p->next;
+    }
+    if (p == NULL || pbuf_clen(p) <= BACKLOG_MAX_POOL_PBUFS) return;
+
+    struct pbuf* block = backlog_block_new(p);
+    // without room for the copy the packets stay where they are
+    if (block == NULL) return;
+    if (before != NULL) before->next = block;
+    else sock->pending_pbuf = block;
+    pbuf_free(p);
+}
+
 // drain pending pbuf into circular buffer
 // pending_pbuf holds the packets not yet copied, pending_pbuf_offset is the
 // byte offset into the chain (across all segments) where uncopied data starts
@@ -74,11 +131,7 @@ static size_t drain_pending_pbuf(socket_handle_t* sock) {
     if (p != NULL) {
         sock->pending_pbuf = pbuf_free_header(p, (u16_t)sock->pending_pbuf_offset);
         sock->pending_pbuf_offset = 0;
-    }
-
-    // ACK the bytes we just drained so the TCP window reopens
-    if (total_copied > 0 && sock->pcb.tcp != NULL) {
-        tcp_recved(sock->pcb.tcp, total_copied);
+        compact_pending_pbuf(sock);
     }
 
     return total_copied;
@@ -110,7 +163,6 @@ static err_t tcp_recv_callback(void* arg, struct tcp_pcb* tpcb, struct pbuf* p, 
     }
 
     // copy data to receive buffer
-    size_t total_copied = 0;
     size_t offset = 0;
 
     // walk the pbuf chain using pbuf_skip to handle segments
@@ -123,21 +175,16 @@ static err_t tcp_recv_callback(void* arg, struct tcp_pcb* tpcb, struct pbuf* p, 
         size_t avail = seg->len - seg_off;
 
         size_t copied = recv_buf_write(sock, data, avail);
-        total_copied += copied;
         offset += copied;
 
         if (copied < avail) {
             // buffer full -- keep what is not yet copied
             sock->pending_pbuf = pbuf_free_header(p, (u16_t)offset);
             sock->pending_pbuf_offset = 0;
-            // ACK only what we copied
-            tcp_recved(tpcb, total_copied);
             return ERR_OK;
         }
     }
 
-    // all data copied successfully
-    tcp_recved(tpcb, total_copied);
     pbuf_free(p);
 
     return ERR_OK;
@@ -548,6 +595,11 @@ int socket_receive(socket_handle_t* sock, void* buf, size_t maxlen, uint32_t tim
     size_t read = recv_buf_read(sock, (uint8_t*)buf, maxlen);
     if (sock->pending_pbuf != NULL) {
         drain_pending_pbuf(sock);
+    }
+    // the window reopens only for bytes the program has taken, so that what a socket holds
+    // unread, in its buffer and its backlog together, stays within one window
+    if (read > 0 && sock->pcb.tcp != NULL) {
+        tcp_recved(sock->pcb.tcp, (u16_t)read);
     }
     cyw43_arch_lwip_end();
 

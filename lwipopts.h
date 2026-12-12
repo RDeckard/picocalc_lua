@@ -19,7 +19,9 @@
 // the heap also serves mbedtls (MBEDTLS_PLATFORM_MEMORY), whose session peaks
 // around 40 KB with its 16 KB record buffer and the server's certificates
 #define MEM_SIZE                    65536
-#define PBUF_POOL_SIZE              32
+#define PBUF_POOL_SIZE              16
+// socket.c keeps a lagging reader's backlog in heap blocks that tell it when they are freed
+#define LWIP_SUPPORT_CUSTOM_PBUF    1
 
 #define MEMP_NUM_TCP_PCB            8
 #define MEMP_NUM_TCP_PCB_LISTEN     4
