@@ -28,8 +28,9 @@
 
 ]]
 
-local Client = require("lua/modules/mesh/client")
-local UI = require("lua/modules/mesh/ui")
+local stripped = require("lua/modules/stripped")
+local Client = stripped.require("lua/modules/mesh/client")
+local UI = stripped.require("lua/modules/mesh/ui")
 local emoji
 
 -- Default configuration
@@ -95,7 +96,7 @@ end
 -- Lazy-load emoji module and encode shortcodes to UTF-8
 local function emoji_encode(text)
   if not emoji then
-    emoji = require("lua/modules/mesh/emoji")
+    emoji = stripped.require("lua/modules/mesh/emoji")
     collectgarbage("collect")
   end
   return emoji.encode(text)
@@ -103,14 +104,15 @@ end
 
 -- Find a contact by name substring or numeric index
 local function find_contact(client, query)
+  local names = client.contacts.names
   local num = tonumber(query)
-  if num and num >= 1 and num <= #client.contacts then
+  if num and num >= 1 and num <= #names then
     return num
   end
 
   local query_lower = query:lower()
-  for i, contact in ipairs(client.contacts) do
-    if contact.name:lower():find(query_lower, 1, true) then
+  for i, name in ipairs(names) do
+    if name:lower():find(query_lower, 1, true) then
       return i
     end
   end
@@ -196,7 +198,7 @@ commands.quit = function(client, ui, args)
 end
 
 commands.contacts = function(client, ui, args)
-  if #client.contacts == 0 then
+  if #client.contacts.names == 0 then
     ui:add_system("No contacts loaded.")
     if client.connected then
       ui:add_system("Requesting contacts...")
@@ -225,10 +227,9 @@ commands.msg = function(client, ui, args)
   end
 
   local text = table.concat(args, " ", 2)
-  local contact = client.contacts[idx]
 
   client:send_dm(idx, emoji_encode(text))
-  ui:add_message(contact.name, text, "dm_out", nil, client:get_timestamp())
+  ui:add_message(client.contacts.names[idx], text, "dm_out", nil, client:get_timestamp())
 end
 
 commands.ch = function(client, ui, args)
@@ -258,7 +259,7 @@ commands.ch = function(client, ui, args)
   local text = table.concat(args, " ", 2)
   pending_channel_send = true
   client:send_channel_msg(ch_idx, emoji_encode(text))
-  ui:add_message("", text, "chan_out", tostring(ch_idx), client:get_timestamp())
+  ui:add_message("", text, "chan_out", ch_idx, client:get_timestamp())
 end
 
 commands.target = function(client, ui, args)
@@ -279,7 +280,7 @@ commands.target = function(client, ui, args)
   end
 
   ui.current_target = idx
-  ui.current_target_name = client.contacts[idx].name
+  ui.current_target_name = client.contacts.names[idx]
   ui:add_system("DM target set to: " .. ui.current_target_name)
   ui:invalidate()
 end
@@ -356,7 +357,8 @@ commands.export = function(client, ui, args)
     return
   end
 
-  if #client.contacts == 0 then
+  local contacts = client.contacts
+  if #contacts.names == 0 then
     ui:add_error("No contacts to export.")
     return
   end
@@ -369,18 +371,15 @@ commands.export = function(client, ui, args)
   end
 
   fh:writeLine("index,name,type,flags,prefix,lastmod")
-  for i, c in ipairs(client.contacts) do
-    local prefix_hex = string.format("%02x%02x%02x%02x%02x%02x",
-      string.byte(c.prefix, 1), string.byte(c.prefix, 2),
-      string.byte(c.prefix, 3), string.byte(c.prefix, 4),
-      string.byte(c.prefix, 5), string.byte(c.prefix, 6))
-    local name = c.name:gsub('"', '""')
+  for i, kind in ipairs(contacts.kinds) do
+    local prefix_hex = string.format("%02x%02x%02x%02x%02x%02x", string.byte(client:contact_prefix(i), 1, 6))
+    local name = contacts.names[i]:gsub('"', '""')
     fh:writeLine(string.format('%d,"%s",%d,%d,%s,%d',
-      i, name, c.type, c.flags, prefix_hex, c.lastmod))
+      i, name, kind & 0xFF, kind >> 8, prefix_hex, contacts.lastmods[i]))
   end
   fh:close()
 
-  ui:add_system("Exported " .. #client.contacts .. " contacts to " .. path)
+  ui:add_system("Exported " .. #contacts.names .. " contacts to " .. path)
   collectgarbage("collect")
 end
 
@@ -456,10 +455,10 @@ local function process_input(client, ui, input)
     end
 
     if ui.current_target then
-      local contact = client.contacts[ui.current_target]
-      if contact then
+      local name = client.contacts.names[ui.current_target]
+      if name then
         client:send_dm(ui.current_target, emoji_encode(input))
-        ui:add_message(contact.name, input, "dm_out", nil, client:get_timestamp())
+        ui:add_message(name, input, "dm_out", nil, client:get_timestamp())
       else
         ui:add_error("Target contact no longer valid.")
         ui.current_target = nil
@@ -468,7 +467,7 @@ local function process_input(client, ui, input)
     else
       pending_channel_send = true
       client:send_channel_msg(ui.current_channel, emoji_encode(input))
-      ui:add_message("", input, "chan_out", tostring(ui.current_channel), client:get_timestamp())
+      ui:add_message("", input, "chan_out", ui.current_channel, client:get_timestamp())
     end
   end
 
@@ -496,8 +495,11 @@ local function setup_handlers(client, ui)
     ui:invalidate()
   end)
 
-  client:on("contacts_loaded", function(count)
+  client:on("contacts_loaded", function(count, skipped)
     ui:add_system(count .. " contacts loaded.", client:estimated_time())
+    if skipped > 0 then
+      ui:add_error(skipped .. " more on the node were left out: no room.", client:estimated_time())
+    end
     collectgarbage("collect")
     -- Fetch channel names now that contacts are done and memory is freed
     client:get_all_channels()
@@ -515,7 +517,7 @@ local function setup_handlers(client, ui)
   end)
 
   client:on("channel_recv", function(ch_idx, text, ts, path_len, txt_type)
-    ui:add_message("", text, "chan_in", tostring(ch_idx), ts)
+    ui:add_message("", text, "chan_in", ch_idx, ts)
     if sync_draining then
       sync_got_msg = true
       sync_sent = false
@@ -593,154 +595,13 @@ local function setup_handlers(client, ui)
     ui:add_error(msg, client:estimated_time())
   end)
 
-  -- Push notification handlers
-
-  -- Verbose tier: advert pings from existing contacts
-  client:on("advert", function(name)
-    if config.verbose then
-      ui:add_system("advert from " .. name, client:estimated_time())
-    elseif logfh then
-      log_write("advert from " .. name)
-    end
-  end)
-
-  -- Verbose tier: path updates
-  client:on("path_updated", function(name)
-    if config.verbose then
-      ui:add_system("path updated: " .. name, client:estimated_time())
-    elseif logfh then
-      log_write("path updated: " .. name)
-    end
-  end)
-
-  -- Always tier: new adverts (new nodes discovered)
+  -- New nodes discovered
   client:on("new_advert", function(desc)
     ui:add_system("new node: " .. desc, client:estimated_time())
   end)
-
-  -- Log-only tier: only register these handlers when we have a log file
-  if logfh then
-    client:on("status_resp", function(name, status)
-      log_write("status from " .. name .. ": " .. status)
-    end)
-
-    client:on("telemetry_resp", function(name, len)
-      log_write("telemetry from " .. name .. " (" .. len .. "B)")
-    end)
-
-    client:on("raw_data", function(snr, rssi, len)
-      log_write(string.format("raw data: SNR=%.1f RSSI=%d (%dB)", snr, rssi, len))
-    end)
-
-    client:on("trace_data", function(path_len, flags)
-      log_write(string.format("trace: path_len=%d flags=0x%02X", path_len, flags))
-    end)
-
-    client:on("control_data", function(snr, rssi, path_len, total)
-      log_write(string.format("control: SNR=%.1f RSSI=%d path=%d (%dB)", snr, rssi, path_len, total))
-    end)
-  end
-
-  -- Verbose tier: decoded LOG_RX mesh packets
-  client:on("log_rx_data", function(snr, rssi, type_name, path_len, path_str, payload_size, name)
-    if not config.verbose and not logfh then return end
-    local msg = string.format("%s SNR=%.1f RSSI=%d hops=%d",
-      type_name, snr, rssi, path_len)
-    if path_str ~= "" then
-      msg = msg .. " [" .. path_str .. "]"
-    end
-    if name then
-      msg = msg .. ' "' .. name .. '"'
-    else
-      msg = msg .. string.format(" (%dB)", payload_size)
-    end
-    log_write(msg)
-    if config.verbose then
-      ui:add_system(msg, client:estimated_time())
-    end
-  end)
-
-  -- Log-only tier: hex dump of all received packets
-  if logfh then
-    client:on("debug_packet", function(name, cmd, data)
-      if cmd ~= 0x88 then
-        log_write(string.format("[%s] (%dB): %s",
-          name, #data, client:hex_dump(data)))
-      end
-    end)
-
-    client:on("unknown_packet", function(cmd, data)
-      log_write(string.format("unk 0x%02X (%dB): %s",
-        cmd, #data, client:hex_dump(data)))
-    end)
-  end
-
-  -- Channel info: verbose shows each channel, default is silent
-  client:on("channel_info", function(idx, name)
-    if name and name ~= "" then
-      if config.verbose then
-        ui:add_system("channel " .. idx .. ": " .. name, client:estimated_time())
-      elseif logfh then
-        log_write("channel " .. idx .. ": " .. name)
-      end
-    end
-  end)
 end
 
--- Main function
-local function main(args)
-  parse_args(args)
-
-  collectgarbage("collect")
-
-  -- Open log file if requested
-  logfh = nil
-  if config.logfile then
-    local path = "lua/modules/mesh/" .. config.logfile
-    logfh = fs.open(path, "a")
-    if logfh then
-      logfh:writeLine("")
-      logfh:writeLine("--- MeshCore session ---")
-    end
-  end
-
-  -- Create client and UI
-  local client = Client.new(config)
-  client.debug = (logfh ~= nil)
-  client.verbose = config.verbose
-  local ui = UI.new(client)
-  ui.logfh = logfh
-
-  -- Pre-load emoji module while memory is unfragmented (before contacts load)
-  require("lua/modules/mesh/emoji")
-  collectgarbage("collect")
-
-  -- Setup handlers
-  setup_handlers(client, ui)
-
-  -- Initialize UI
-  ui:init()
-  ui:add_system("PicoCalc MeshCore Client")
-  ui:add_system("Type /help for commands, /quit to exit.")
-  ui:add_system("")
-
-  -- Auto-connect
-  ui:add_system("Connecting to " .. config.host .. ":" .. config.port .. "...")
-  ui:refresh()
-
-  -- Free startup garbage (closures, handler setup, UI init) before connect
-  collectgarbage("collect")
-
-  local ok, err = client:connect()
-  if not ok then
-    ui:add_error("Connection failed: " .. (err or "unknown"))
-    ui:add_system("Use /connect to try again.")
-  end
-
-  -- Free connect() temporaries before the response flood
-  collectgarbage("collect")
-
-  -- Main loop
+local function main_loop(client, ui)
   local running = true
   local batt_counter = 0
   while running do
@@ -786,10 +647,71 @@ local function main(args)
       batt_counter = 0
     end
   end
+end
+
+-- Main function
+local function main(args)
+  parse_args(args)
+
+  collectgarbage("collect")
+
+  -- Open log file if requested
+  logfh = nil
+  if config.logfile then
+    local path = "lua/modules/mesh/" .. config.logfile
+    logfh = fs.open(path, "a")
+    if logfh then
+      logfh:writeLine("")
+      logfh:writeLine("--- MeshCore session ---")
+    end
+  end
+
+  -- Create client and UI
+  local client = Client.new(config)
+  local ui = UI.new(client)
+  ui.logfh = logfh
+
+  -- Pre-load emoji module while memory is unfragmented (before contacts load)
+  stripped.require("lua/modules/mesh/emoji")
+  collectgarbage("collect")
+
+  -- Setup handlers
+  setup_handlers(client, ui)
+
+  -- what "-v" and a log file show takes about 8 KB, so it is loaded only for them
+  if config.verbose or logfh then
+    stripped.require("lua/modules/mesh/monitor").install(client, ui, config.verbose, logfh and log_write)
+    collectgarbage("collect")
+  end
+
+  -- Initialize UI
+  ui:init()
+  ui:add_system("PicoCalc MeshCore Client")
+  ui:add_system("Type /help for commands, /quit to exit.")
+  ui:add_system("")
+
+  -- Auto-connect
+  ui:add_system("Connecting to " .. config.host .. ":" .. config.port .. "...")
+  ui:refresh()
+
+  -- Free startup garbage (closures, handler setup, UI init) before connect
+  collectgarbage("collect")
+
+  local ok, err = client:connect()
+  if not ok then
+    ui:add_error("Connection failed: " .. (err or "unknown"))
+    ui:add_system("Use /connect to try again.")
+  end
+
+  -- Free connect() temporaries before the response flood
+  collectgarbage("collect")
+
+  -- Errors are held until the socket, screen and log are tidied up
+  local loop_ok, loop_err = pcall(main_loop, client, ui)
 
   -- Cleanup
   if client.connected then
-    client:disconnect()
+    pcall(client.disconnect, client)
   end
   ui:cleanup()
 
@@ -800,7 +722,10 @@ local function main(args)
   -- Free up resources
   package.loaded["lua/modules/mesh/client"] = nil
   package.loaded["lua/modules/mesh/ui"] = nil
+  package.loaded["lua/modules/mesh/emoji"] = nil
+  package.loaded["lua/modules/mesh/monitor"] = nil
   collectgarbage()
+  if not loop_ok then error(loop_err, 0) end
   print("MeshCore client closed.")
 end
 

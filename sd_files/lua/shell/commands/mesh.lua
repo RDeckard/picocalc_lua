@@ -10,6 +10,7 @@
 ]]
 
 local c = require("lua/modules/simple-colors")
+local stripped = require("lua/modules/stripped")
 
 return {
   name = "mesh",
@@ -19,8 +20,11 @@ return {
     if args then
       arg = args
     end
+    local client = stripped.load("/lua/mesh.lua")
     term.loadFont("fonts/ProggyClean.fnt")
-    dofile("lua/mesh.lua")
+    -- an error used to leave the shell in the client's font
+    local ok, err = pcall(client)
     term.loadFont("fonts/HP6x8.fnt")
+    if not ok then error(err, 0) end
   end
 }

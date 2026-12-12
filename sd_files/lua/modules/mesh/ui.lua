@@ -25,15 +25,23 @@ local emoji
 local UI = {}
 UI.__index = UI
 
--- Message type colors
+-- A message is kept as one string, as a table of fields cost 160 bytes more: kind, channel, time, sender, then the text
+local MSG <const> = "<BBI4s1"
+
+local DM_IN    <const> = 1
+local DM_OUT   <const> = 2
+local CHAN_IN  <const> = 3
+local CHAN_OUT <const> = 4
+local SYSTEM   <const> = 5
+local ERROR    <const> = 6
+local ACK      <const> = 7
+local KINDS = {
+  dm_in = DM_IN, dm_out = DM_OUT, chan_in = CHAN_IN, chan_out = CHAN_OUT, system = SYSTEM, error = ERROR, ack = ACK,
+}
+
+-- Message colors, by kind
 local MSG_COLORS = {
-  dm_in    = colors.lightBlue,
-  dm_out   = colors.white,
-  chan_in   = colors.lime,
-  chan_out  = colors.green,
-  system   = colors.cyan,
-  error    = colors.red,
-  ack      = colors.yellow,
+  colors.lightBlue, colors.white, colors.lime, colors.green, colors.cyan, colors.red, colors.yellow,
 }
 
 function UI.new(client)
@@ -43,6 +51,7 @@ function UI.new(client)
     height = 0,
     scroll_offset = 0,
     message_buffer = {},
+    line_counts = {}, -- screen lines each message takes, 0 until it is worked out
     max_messages = 40,
     input_buffer = "",
     input_cursor = 1,
@@ -191,41 +200,36 @@ end
 -- Format epoch timestamp as "[HH:MM:SS] " using tz_offset
 function UI:format_time(epoch)
   if not epoch or epoch == 0 then return "" end
-  local adjusted = epoch + self.tz_offset * 3600
-  local secs = adjusted % 86400
-  local h = math.floor(secs / 3600)
-  local m = math.floor((secs % 3600) / 60)
-  local s = secs % 60
-  return string.format("[%02d:%02d:%02d] ", h, m, s)
+  -- the offset is added as whole seconds: with a fraction the sum is a float, which has 24 bits for an epoch of 31
+  local secs = (epoch + math.floor(self.tz_offset * 3600)) % 86400
+  return string.format("[%02d:%02d:%02d] ", secs // 3600, secs % 3600 // 60, secs % 60)
 end
 
--- Format a message for display
+-- Format a message for display: what goes before its text, the text, and its kind
 function UI:format_message(msg)
-  local prefix = ""
-  local text = msg.text or ""
-  local ts = self:format_time(msg.ts)
+  local kind, channel, ts, nick, text_at = string.unpack(MSG, msg)
+  local text = msg:sub(text_at)
+  local prefix
 
-  if msg.type == "dm_in" then
-    prefix = ts .. "[" .. msg.nick .. "] "
-  elseif msg.type == "dm_out" then
-    prefix = ts .. "[-> " .. msg.nick .. "] "
-  elseif msg.type == "chan_in" then
-    prefix = ts .. "<" .. self.client:channel_label(tonumber(msg.channel) or 0) .. "> "
-    if msg.nick and msg.nick ~= "" then
+  if kind == DM_IN then
+    prefix = "[" .. nick .. "] "
+  elseif kind == DM_OUT then
+    prefix = "[-> " .. nick .. "] "
+  elseif kind == CHAN_IN or kind == CHAN_OUT then
+    prefix = "<" .. self.client:channel_label(channel) .. "> "
+    if kind == CHAN_IN and nick ~= "" then
       -- Include sender name for channel messages
-      text = msg.nick .. ": " .. text
+      text = nick .. ": " .. text
     end
-  elseif msg.type == "chan_out" then
-    prefix = ts .. "<" .. self.client:channel_label(tonumber(msg.channel) or 0) .. "> "
-  elseif msg.type == "system" then
-    prefix = ts .. "*** "
-  elseif msg.type == "error" then
-    prefix = ts .. "!!! "
-  elseif msg.type == "ack" then
-    prefix = ts .. "  > "
+  elseif kind == SYSTEM then
+    prefix = "*** "
+  elseif kind == ERROR then
+    prefix = "!!! "
+  else
+    prefix = "  > "
   end
 
-  return prefix, text
+  return self:format_time(ts) .. prefix, text, kind
 end
 
 -- Word-wrap text to fit within width, returns array of lines
@@ -275,27 +279,22 @@ function UI:wrap_text(prefix, text, width)
   return lines
 end
 
--- Calculate display lines for a message (with caching)
-function UI:get_message_line_count(msg)
-  local cache_key = self.width
-  if msg._line_cache_width == cache_key and msg._line_count then
-    return msg._line_count
+-- Calculate display lines for the message at index i (with caching)
+function UI:get_message_line_count(i)
+  local count = self.line_counts[i]
+  if count == 0 then
+    local prefix, text = self:format_message(self.message_buffer[i])
+    count = #self:wrap_text(prefix, text, self.width)
+    self.line_counts[i] = count
   end
-
-  local prefix, text = self:format_message(msg)
-  local wrapped = self:wrap_text(prefix, text, self.width)
-  local count = #wrapped
-
-  msg._line_cache_width = cache_key
-  msg._line_count = count
   return count
 end
 
 -- Count total visible lines
 function UI:count_visible_lines()
   local count = 0
-  for _, msg in ipairs(self.message_buffer) do
-    count = count + self:get_message_line_count(msg)
+  for i = 1, #self.message_buffer do
+    count = count + self:get_message_line_count(i)
   end
   return count
 end
@@ -323,20 +322,20 @@ function UI:draw_messages()
   local screen_row = msg_start + blank_rows
   local current_line = 0
 
-  for _, msg in ipairs(self.message_buffer) do
+  for n, msg in ipairs(self.message_buffer) do
     if screen_row > msg_end then break end
 
-    local msg_line_count = self:get_message_line_count(msg)
+    local msg_line_count = self:get_message_line_count(n)
     local msg_end_line = current_line + msg_line_count
 
     if msg_end_line >= start_line and current_line + 1 <= end_line then
-      local prefix, text = self:format_message(msg)
+      local prefix, text, kind = self:format_message(msg)
       local wrapped = self:wrap_text(prefix, text, self.width)
 
       for i, line_data in ipairs(wrapped) do
         local line_num = current_line + i
         if line_num >= start_line and line_num <= end_line then
-          self:draw_wrapped_line(screen_row, msg, line_data)
+          self:draw_wrapped_line(screen_row, kind, line_data)
           screen_row = screen_row + 1
         end
       end
@@ -346,13 +345,12 @@ function UI:draw_messages()
   end
 end
 
--- Draw a single wrapped line with appropriate color
-function UI:draw_wrapped_line(row, msg, line_data)
+-- Draw a single wrapped line in the color of its message's kind
+function UI:draw_wrapped_line(row, kind, line_data)
   term.setCursorPos(1, row)
   term.clearLine()
 
-  local color = MSG_COLORS[msg.type] or colors.white
-  term.setTextColor(color)
+  term.setTextColor(MSG_COLORS[kind])
   term.write(line_data.prefix)
   term.write(line_data.text)
   term.setTextColor(colors.white)
@@ -365,7 +363,7 @@ function UI:draw_contact_list()
   local list_height = list_end - list_start + 1
 
   local contacts = self.client.contacts
-  local total = #contacts
+  local total = #contacts.names
 
   -- Adjust scroll to keep selected visible
   if self.contact_selected < self.contact_scroll + 1 then
@@ -381,7 +379,7 @@ function UI:draw_contact_list()
     term.clearLine()
 
     if idx <= total then
-      local contact = contacts[idx]
+      local ctype = contacts.kinds[idx] & 0xFF
       local is_selected = (idx == self.contact_selected)
 
       if is_selected then
@@ -394,11 +392,11 @@ function UI:draw_contact_list()
 
       -- Format: index. name [type]
       local type_str = ""
-      if contact.type == 1 then type_str = " [C]"      -- chat/companion
-      elseif contact.type == 2 then type_str = " [R]"   -- repeater
+      if ctype == 1 then type_str = " [C]"      -- chat/companion
+      elseif ctype == 2 then type_str = " [R]"   -- repeater
       end
 
-      local line = string.format("%2d. %-20s%s", idx, contact.name, type_str)
+      local line = string.format("%2d. %-20s%s", idx, contacts.names[idx], type_str)
       if #line > self.width then
         line = line:sub(1, self.width)
       end
@@ -475,15 +473,11 @@ function UI:add_message(nick, text, msg_type, channel, ts)
     text = emoji.replace(text or "")
   end
 
-  local msg = {
-    nick = nick or "",
-    text = text or "",
-    type = msg_type or "system",
-    channel = channel,
-    ts = ts,
-  }
+  local msg = string.pack(MSG, KINDS[msg_type] or SYSTEM, channel or 0, ts or 0, nick or "") .. (text or "")
 
-  table.insert(self.message_buffer, msg)
+  local n = #self.message_buffer + 1
+  self.message_buffer[n] = msg
+  self.line_counts[n] = 0
 
   -- Write to log file if open
   if self.logfh then
@@ -494,6 +488,7 @@ function UI:add_message(nick, text, msg_type, channel, ts)
 
   while #self.message_buffer > self.max_messages do
     table.remove(self.message_buffer, 1)
+    table.remove(self.line_counts, 1)
     collectgarbage("collect")
   end
 
@@ -515,6 +510,7 @@ end
 -- Clear all messages
 function UI:clear_messages()
   self.message_buffer = {}
+  self.line_counts = {}
   self.scroll_offset = 0
   self:invalidate()
   collectgarbage("collect")
@@ -722,7 +718,7 @@ end
 
 -- Handle keys in contacts mode
 function UI:handle_contacts_input(code, modifiers)
-  local total = #self.client.contacts
+  local total = #self.client.contacts.names
 
   if code == keys.esc then
     self.mode = "chat"
@@ -731,9 +727,8 @@ function UI:handle_contacts_input(code, modifiers)
 
   elseif code == keys.enter then
     if total > 0 and self.contact_selected >= 1 and self.contact_selected <= total then
-      local contact = self.client.contacts[self.contact_selected]
       self.current_target = self.contact_selected
-      self.current_target_name = contact.name
+      self.current_target_name = self.client.contacts.names[self.contact_selected]
       self.mode = "chat"
       self:invalidate()
       return "contact_selected"

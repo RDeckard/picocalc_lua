@@ -325,7 +325,7 @@ The client syncs its clock from the node's device time response, with a fallback
 
 5. **Channel 0** - Channel 0 is the default broadcast channel on most MeshCore networks. Use it for general communication.
 
-6. **Memory** - The client keeps the last 40 messages and up to 50 contacts in memory. Free memory is shown in the status bar. If memory gets low, use `/clear` to free the message buffer.
+6. **Memory** - The client keeps the last 40 messages and up to 200 contacts in memory. Free memory is shown in the status bar. If memory gets low, use `/clear` to free the message buffer. The client takes about 80 KB and each contact about 75 bytes, so a full list of 200 leaves around 70 KB free on an RP2350 board started fresh; `-v` or a log file takes about 8 KB more. Contacts are not added once less than 16 KB is free: the client then says how many on the node were left out and carries on with the ones it has.
 
 7. **Reconnecting** - If the connection drops (node reboots, Wi-Fi hiccup), use `/connect` to reconnect. The client will re-fetch contacts and pending messages automatically.
 

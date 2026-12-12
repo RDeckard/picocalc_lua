@@ -14,90 +14,60 @@ local Client = {}
 Client.__index = Client
 
 -- Protocol constants
-local FRAME_OUT     = 0x3C  -- '<' outbound frame marker
-local FRAME_IN      = 0x3E  -- '>' inbound frame marker
-local MAX_PAYLOAD   = 300
+local FRAME_OUT     <const> = 0x3C  -- '<' outbound frame marker
+local FRAME_IN      <const> = 0x3E  -- '>' inbound frame marker
+local MAX_PAYLOAD   <const> = 300
 
 -- Outbound command bytes
-local CMD_APP_START       = 0x01
-local CMD_SEND_TXT_MSG    = 0x02
-local CMD_SEND_CHAN_MSG   = 0x03
-local CMD_GET_CONTACTS    = 0x04
-local CMD_GET_DEVICE_TIME = 0x05
-local CMD_SYNC_NEXT_MSG   = 0x0A
-local CMD_GET_BATT        = 0x14
-local CMD_SEND_LOGIN      = 0x1A
-local CMD_LOGOUT          = 0x1D
-local CMD_GET_CHANNEL     = 0x1F
+local CMD_APP_START       <const> = 0x01
+local CMD_SEND_TXT_MSG    <const> = 0x02
+local CMD_SEND_CHAN_MSG   <const> = 0x03
+local CMD_GET_CONTACTS    <const> = 0x04
+local CMD_GET_DEVICE_TIME <const> = 0x05
+local CMD_SYNC_NEXT_MSG   <const> = 0x0A
+local CMD_GET_BATT        <const> = 0x14
+local CMD_SEND_LOGIN      <const> = 0x1A
+local CMD_LOGOUT          <const> = 0x1D
+local CMD_GET_CHANNEL     <const> = 0x1F
 
 -- Inbound response bytes
-local RSP_OK              = 0x00
-local RSP_ERR             = 0x01
-local RSP_CONTACT_START   = 0x02
-local RSP_CONTACT         = 0x03
-local RSP_CONTACT_END     = 0x04
-local RSP_SELF_INFO       = 0x05
-local RSP_MSG_SENT        = 0x06
-local RSP_CONTACT_MSG_V1  = 0x07
-local RSP_CHANNEL_MSG_V1  = 0x08
-local RSP_CURR_TIME       = 0x09
-local RSP_NO_MORE_MSGS    = 0x0A
-local RSP_BATTERY         = 0x0C
-local RSP_CONTACT_MSG_V3  = 0x10
-local RSP_CHANNEL_MSG_V3  = 0x11
-local RSP_CHANNEL_INFO    = 0x12
+local RSP_OK              <const> = 0x00
+local RSP_ERR             <const> = 0x01
+local RSP_CONTACT_START   <const> = 0x02
+local RSP_CONTACT         <const> = 0x03
+local RSP_CONTACT_END     <const> = 0x04
+local RSP_SELF_INFO       <const> = 0x05
+local RSP_MSG_SENT        <const> = 0x06
+local RSP_CONTACT_MSG_V1  <const> = 0x07
+local RSP_CHANNEL_MSG_V1  <const> = 0x08
+local RSP_CURR_TIME       <const> = 0x09
+local RSP_NO_MORE_MSGS    <const> = 0x0A
+local RSP_BATTERY         <const> = 0x0C
+local RSP_CONTACT_MSG_V3  <const> = 0x10
+local RSP_CHANNEL_MSG_V3  <const> = 0x11
+local RSP_CHANNEL_INFO    <const> = 0x12
 
--- Push notification bytes
-local PUSH_ADVERT         = 0x80
-local PUSH_PATH_UPDATED   = 0x81
-local PUSH_ACK            = 0x82
-local PUSH_MSGS_WAITING   = 0x83
-local PUSH_RAW_DATA       = 0x84
-local PUSH_LOGIN_SUCCESS  = 0x85
-local PUSH_LOGIN_FAILED   = 0x86
-local PUSH_STATUS_RESP    = 0x87
-local PUSH_LOG_RX_DATA    = 0x88
-local PUSH_TRACE_DATA     = 0x89
-local PUSH_NEW_ADVERT     = 0x8A
-local PUSH_TELEMETRY      = 0x8B
-local PUSH_BINARY_RESP    = 0x8C
-local PUSH_CONTROL_DATA   = 0x8E
-
--- Packet name table for debug output
-local PACKET_NAMES = {
-  [RSP_OK]             = "OK",
-  [RSP_ERR]            = "ERR",
-  [RSP_CONTACT_START]  = "CONTACT_START",
-  [RSP_CONTACT]        = "CONTACT",
-  [RSP_CONTACT_END]    = "CONTACT_END",
-  [RSP_SELF_INFO]      = "SELF_INFO",
-  [RSP_MSG_SENT]       = "MSG_SENT",
-  [RSP_CONTACT_MSG_V1] = "CONTACT_MSG_V1",
-  [RSP_CHANNEL_MSG_V1] = "CHANNEL_MSG_V1",
-  [RSP_CURR_TIME]      = "CURR_TIME",
-  [RSP_NO_MORE_MSGS]   = "NO_MORE_MSGS",
-  [RSP_BATTERY]        = "BATTERY",
-  [RSP_CONTACT_MSG_V3] = "CONTACT_MSG_V3",
-  [RSP_CHANNEL_MSG_V3] = "CHANNEL_MSG_V3",
-  [RSP_CHANNEL_INFO]   = "CHANNEL_INFO",
-  [PUSH_ADVERT]        = "ADVERT",
-  [PUSH_PATH_UPDATED]  = "PATH_UPDATED",
-  [PUSH_ACK]           = "ACK",
-  [PUSH_MSGS_WAITING]  = "MSGS_WAITING",
-  [PUSH_RAW_DATA]      = "RAW_DATA",
-  [PUSH_LOGIN_SUCCESS]  = "LOGIN_OK",
-  [PUSH_LOGIN_FAILED]   = "LOGIN_FAIL",
-  [PUSH_LOG_RX_DATA]   = "LOG_RX_DATA",
-  [PUSH_STATUS_RESP]   = "STATUS_RESP",
-  [PUSH_TRACE_DATA]    = "TRACE_DATA",
-  [PUSH_NEW_ADVERT]    = "NEW_ADVERT",
-  [PUSH_TELEMETRY]     = "TELEMETRY",
-  [PUSH_BINARY_RESP]   = "BINARY_RESP",
-  [PUSH_CONTROL_DATA]  = "CONTROL_DATA",
-}
+-- Push notification bytes (mesh/monitor has those that only -v and a log file show)
+local PUSH_ADVERT         <const> = 0x80
+local PUSH_ACK            <const> = 0x82
+local PUSH_MSGS_WAITING   <const> = 0x83
+local PUSH_LOGIN_SUCCESS  <const> = 0x85
+local PUSH_LOGIN_FAILED   <const> = 0x86
+local PUSH_NEW_ADVERT     <const> = 0x8A
 
 -- Max contacts to store
-local MAX_CONTACTS = 200
+local MAX_CONTACTS <const> = 200
+
+-- Contacts are not added below this much free memory, which the client needs to go on working
+local LOW_MEMORY <const> = 16 * 1024
+
+-- A contact is known by the first six bytes of its public key, kept as two numbers: as a string they cost 39 bytes
+local KEY <const> = "<i4I2"
+
+-- One array per field, with type and flags sharing a number: a table for each contact took twice the memory
+local function new_contacts()
+  return { names = {}, key1 = {}, key2 = {}, kinds = {}, lastmods = {} }
+end
 
 function Client.new(config)
   config = config or {}
@@ -114,9 +84,9 @@ function Client.new(config)
     self_pubkey = nil,
     self_prefix = nil,
 
-    -- Contact storage (prefix only, no full pubkey)
-    contacts = {},        -- array of {prefix, name, type, flags, lastmod}
-    prefix_map = {},      -- 6-byte prefix string -> contact index
+    -- Contact storage (key prefix only, no full pubkey)
+    contacts = new_contacts(),
+    contacts_skipped = 0, -- sent by the node but not kept
     contacts_lastmod = 0, -- for incremental sync
 
     -- Login state
@@ -135,10 +105,6 @@ function Client.new(config)
     node_time_base = 0,    -- node's epoch seconds when synced
     clock_base = 0,         -- os.clock() value when synced
     picocalc_clock_offset = 0, -- node_epoch - os.time() at sync
-
-    -- Debug mode (log file present) and verbose mode (-v flag)
-    debug = config.debug or false,
-    verbose = config.verbose or false,
 
     -- Event callbacks
     callbacks = {},
@@ -333,26 +299,11 @@ function Client:poll()
   return self.connected
 end
 
--- Format raw data as hex string
-function Client:hex_dump(data)
-  local hex = {}
-  for i = 2, #data do
-    table.insert(hex, string.format("%02X", string.byte(data, i)))
-  end
-  return table.concat(hex, " ")
-end
-
--- Dispatch a received packet by its first byte
+-- Dispatch a received packet by its first byte; false for one the client has no use for
 function Client:handle_packet(data)
-  if #data < 1 then return end
+  if #data < 1 then return false end
 
   local cmd = string.byte(data, 1)
-
-  -- Debug: emit raw packet hex for all packets
-  if self.debug then
-    local name = PACKET_NAMES[cmd] or string.format("0x%02X", cmd)
-    self:emit("debug_packet", name, cmd, data)
-  end
 
   if cmd == RSP_OK then
     self:emit("resp_ok")
@@ -396,27 +347,10 @@ function Client:handle_packet(data)
     self:handle_new_advert(data)
   elseif cmd == PUSH_ADVERT then
     self:handle_advert(data)
-  elseif self.debug or self.verbose then
-    -- All remaining push types only need processing when debug or verbose.
-    -- Skip entirely in default mode to avoid string allocation garbage.
-    if cmd == PUSH_PATH_UPDATED then
-      self:handle_path_updated(data)
-    elseif cmd == PUSH_LOG_RX_DATA then
-      self:handle_log_rx_data(data)
-    elseif cmd == PUSH_STATUS_RESP then
-      self:handle_status_resp(data)
-    elseif cmd == PUSH_TELEMETRY then
-      self:handle_telemetry(data)
-    elseif cmd == PUSH_RAW_DATA then
-      self:handle_raw_data(data)
-    elseif cmd == PUSH_TRACE_DATA then
-      self:handle_trace_data(data)
-    elseif cmd == PUSH_CONTROL_DATA then
-      self:handle_control_data(data)
-    else
-      self:emit("unknown_packet", cmd, data)
-    end
+  else
+    return false
   end
+  return true
 end
 
 -- Handle SELF_INFO response
@@ -447,41 +381,46 @@ end
 
 -- Handle CONTACT_START
 function Client:handle_contact_start(data)
-  self.contacts = {}
-  self.prefix_map = {}
+  self.contacts = new_contacts()
+  self.contacts_skipped = 0
   collectgarbage("collect")
 end
 
--- Handle CONTACT
-function Client:handle_contact(data)
-  if #data < 136 then return end
-  if #self.contacts >= MAX_CONTACTS then return end
-
-  local prefix = data:sub(2, 7)
-  local ctype = string.byte(data, 34)
-  local flags = string.byte(data, 35)
-  local raw_name = data:sub(101, 132)
-  local null_pos = raw_name:find("\0")
+-- Name, type with flags above it, and lastmod of a CONTACT or NEW_ADVERT packet
+local function parse_contact(data)
+  local name = data:sub(101, 132)
+  local null_pos = name:find("\0")
   if null_pos then
-    raw_name = raw_name:sub(1, null_pos - 1)
+    name = name:sub(1, null_pos - 1)
   end
-  raw_name = raw_name:gsub("%s+$", "")
+  name = name:gsub("%s+$", "")
 
   local lastmod = 0
   if #data >= 148 then
     lastmod = string.unpack("<I4", data, 145)
   end
 
-  local idx = #self.contacts + 1
-  self.contacts[idx] = {
-    prefix = prefix,
-    name = raw_name,
-    type = ctype,
-    flags = flags,
-    lastmod = lastmod,
-  }
-  self.prefix_map[prefix] = idx
+  return name, string.byte(data, 34) | string.byte(data, 35) << 8, lastmod
+end
 
+function Client:add_contact(data, name, kind, lastmod)
+  local c = self.contacts
+  local idx = #c.names + 1
+  if idx > MAX_CONTACTS or sys.freeMemory() < LOW_MEMORY then
+    self.contacts_skipped = self.contacts_skipped + 1
+    return nil
+  end
+  c.names[idx] = name
+  c.key1[idx], c.key2[idx] = string.unpack(KEY, data, 2)
+  c.kinds[idx] = kind
+  c.lastmods[idx] = lastmod
+  return idx
+end
+
+-- Handle CONTACT
+function Client:handle_contact(data)
+  if #data < 136 then return end
+  self:add_contact(data, parse_contact(data))
   collectgarbage("collect")
 end
 
@@ -493,7 +432,7 @@ function Client:handle_contact_end(data)
   -- Fallback time sync from contact lastmod timestamps
   self:sync_time_from_contacts()
   collectgarbage("collect")
-  self:emit("contacts_loaded", #self.contacts)
+  self:emit("contacts_loaded", #self.contacts.names, self.contacts_skipped)
 end
 
 -- Handle contact message (DM) - V1 and V3
@@ -506,6 +445,7 @@ function Client:handle_contact_msg(data, is_v3)
   if #data < offset + 12 then return end
 
   local prefix = data:sub(offset, offset + 5)
+  local sender = self:lookup_name(data, offset)
   offset = offset + 6
   local path_len = string.byte(data, offset)
   offset = offset + 1
@@ -520,7 +460,6 @@ function Client:handle_contact_msg(data, is_v3)
   end
   text = text:gsub("[\r\n]+", " ")
 
-  local sender = self:lookup_name(prefix)
   self:emit("dm_recv", sender, text, prefix, ts, path_len, txt_type)
 end
 
@@ -597,29 +536,16 @@ function Client:handle_login_success(data)
 end
 
 -- Handle PUSH_ADVERT: code + pubkey(32)
--- Update lastmod on existing contacts; emit event in debug/verbose mode
+-- Update lastmod on existing contacts
 function Client:handle_advert(data)
   if #data < 33 then return end
-  local prefix = data:sub(2, 7)
-  local idx = self.prefix_map[prefix]
-  if idx and self.contacts[idx] then
+  local idx = self:find_contact(data, 2)
+  if idx then
     local ts = self:get_timestamp()
     if ts > 0 then
-      self.contacts[idx].lastmod = ts
+      self.contacts.lastmods[idx] = ts
     end
   end
-  if self.debug or self.verbose then
-    local name = self:lookup_name(prefix)
-    self:emit("advert", name)
-  end
-end
-
--- Handle PUSH_PATH_UPDATED: code + pubkey(32)
-function Client:handle_path_updated(data)
-  if #data < 33 then return end
-  local prefix = data:sub(2, 7)
-  local name = self:lookup_name(prefix)
-  self:emit("path_updated", name)
 end
 
 -- Handle PUSH_NEW_ADVERT: same format as CONTACT
@@ -627,163 +553,33 @@ end
 function Client:handle_new_advert(data)
   if #data < 136 then return end
 
-  local prefix = data:sub(2, 7)
-  local ctype = string.byte(data, 34)
-  local flags = string.byte(data, 35)
-  local raw_name = data:sub(101, 132)
-  local null_pos = raw_name:find("\0")
-  if null_pos then
-    raw_name = raw_name:sub(1, null_pos - 1)
-  end
-  local name = raw_name:gsub("%s+$", "")
-
-  local lastmod = 0
-  if #data >= 148 then
-    lastmod = string.unpack("<I4", data, 145)
-  end
+  local name, kind, lastmod = parse_contact(data)
   -- Use current time if packet has no lastmod
   if lastmod == 0 then
     local ts = self:get_timestamp()
     if ts > 0 then lastmod = ts end
   end
 
-  local idx = self.prefix_map[prefix]
-  if idx and self.contacts[idx] then
+  local c = self.contacts
+  local idx = self:find_contact(data, 2)
+  if idx then
     -- Update existing contact
-    self.contacts[idx].name = name
-    self.contacts[idx].type = ctype
-    self.contacts[idx].flags = flags
+    c.names[idx] = name
+    c.kinds[idx] = kind
     if lastmod > 0 then
-      self.contacts[idx].lastmod = lastmod
+      c.lastmods[idx] = lastmod
     end
-  elseif #self.contacts < MAX_CONTACTS then
-    -- Add new contact
-    idx = #self.contacts + 1
-    self.contacts[idx] = {
-      prefix = prefix,
-      name = name,
-      type = ctype,
-      flags = flags,
-      lastmod = lastmod,
-    }
-    self.prefix_map[prefix] = idx
+  else
+    self:add_contact(data, name, kind, lastmod)
   end
 
   -- Emit event for display
+  local ctype = kind & 0xFF
   local type_str = ""
   if ctype == 1 then type_str = " [C]"
   elseif ctype == 2 then type_str = " [R]"
   end
   self:emit("new_advert", name .. type_str)
-end
-
--- Handle PUSH_STATUS_RESP: code + reserved + prefix(6) + data
-function Client:handle_status_resp(data)
-  if #data < 9 then return end
-  local prefix = data:sub(3, 8)
-  local name = self:lookup_name(prefix)
-  local status = ""
-  if #data > 8 then
-    status = data:sub(9)
-    local null_pos = status:find("\0")
-    if null_pos then status = status:sub(1, null_pos - 1) end
-  end
-  self:emit("status_resp", name, status)
-end
-
--- Handle PUSH_TELEMETRY: code + reserved + prefix(6) + LPP data
-function Client:handle_telemetry(data)
-  if #data < 9 then return end
-  local prefix = data:sub(3, 8)
-  local name = self:lookup_name(prefix)
-  self:emit("telemetry_resp", name, #data - 8)
-end
-
--- Handle PUSH_RAW_DATA: code + SNR + RSSI + reserved + payload
-function Client:handle_raw_data(data)
-  if #data < 4 then return end
-  local snr = string.byte(data, 2)
-  if snr > 127 then snr = snr - 256 end  -- signed
-  local rssi = string.byte(data, 3)
-  if rssi > 127 then rssi = rssi - 256 end  -- signed
-  self:emit("raw_data", snr / 4.0, rssi, #data - 4)
-end
-
--- Handle PUSH_TRACE_DATA: code + reserved + path_len + flags + tag(4) + auth(4)
-function Client:handle_trace_data(data)
-  if #data < 10 then return end
-  local path_len = string.byte(data, 3)
-  local flags = string.byte(data, 4)
-  self:emit("trace_data", path_len, flags)
-end
-
--- Handle PUSH_CONTROL_DATA: code + SNR + RSSI + path_len + [path] + payload
-function Client:handle_control_data(data)
-  if #data < 4 then return end
-  local snr = string.byte(data, 2)
-  if snr > 127 then snr = snr - 256 end
-  local rssi = string.byte(data, 3)
-  if rssi > 127 then rssi = rssi - 256 end
-  local path_len = string.byte(data, 4)
-  self:emit("control_data", snr / 4.0, rssi, path_len, #data)
-end
-
--- Mesh on-wire payload type names (header bits 5-2)
-local MESH_TYPES = {
-  [0] = "REQ", [1] = "RESP", [2] = "TXT", [3] = "ACK",
-  [4] = "ADVERT", [5] = "GRP_TXT", [6] = "RAW",
-  [7] = "GRP_DATA", [8] = "PATH",
-}
-
--- Handle PUSH_LOG_RX_DATA: code + SNR + RSSI + raw mesh packet
-function Client:handle_log_rx_data(data)
-  if #data < 4 then return end
-
-  local snr = string.byte(data, 2)
-  if snr > 127 then snr = snr - 256 end
-  local rssi = string.byte(data, 3)
-  if rssi > 127 then rssi = rssi - 256 end
-
-  -- Parse mesh header byte
-  local header = string.byte(data, 4)
-  local payload_type = (header >> 2) & 0x0F
-  local type_name = MESH_TYPES[payload_type] or string.format("T%d", payload_type)
-
-  -- path_len follows header
-  local path_len = 0
-  if #data >= 5 then
-    path_len = string.byte(data, 5)
-  end
-
-  -- Build path hash string
-  local path_str = ""
-  if path_len > 0 and #data >= 5 + path_len then
-    local hashes = {}
-    for i = 1, path_len do
-      table.insert(hashes, string.format("%02X", string.byte(data, 5 + i)))
-    end
-    path_str = table.concat(hashes, ">")
-  end
-
-  -- Payload starts after header(1) + path_len(1) + path(path_len)
-  local payload_start = 6 + path_len
-  local payload_size = math.max(0, #data - payload_start + 1)
-
-  -- For ADVERT, extract node name (follows 0xFA marker near end)
-  local name = nil
-  if payload_type == 4 and #data > payload_start + 10 then
-    for i = #data - 2, payload_start, -1 do
-      if string.byte(data, i) == 0xFA then
-        local raw = data:sub(i + 1)
-        local null_pos = raw:find("\0")
-        if null_pos then raw = raw:sub(1, null_pos - 1) end
-        if #raw >= 2 then name = raw end
-        break
-      end
-    end
-  end
-
-  self:emit("log_rx_data", snr / 4.0, rssi, type_name, path_len, path_str, payload_size, name)
 end
 
 -- Handle CURR_TIME response
@@ -804,9 +600,9 @@ end
 function Client:sync_time_from_contacts()
   if self.time_synced then return end
   local max_lastmod = 0
-  for _, contact in ipairs(self.contacts) do
-    if contact.lastmod > max_lastmod then
-      max_lastmod = contact.lastmod
+  for _, lastmod in ipairs(self.contacts.lastmods) do
+    if lastmod > max_lastmod then
+      max_lastmod = lastmod
     end
   end
   if max_lastmod > 1000000000 then  -- sanity check
@@ -821,8 +617,8 @@ end
 -- Get current timestamp using node's clock + elapsed time
 function Client:get_timestamp()
   if self.time_synced then
-    local elapsed = os.clock() - self.clock_base
-    return math.floor(self.node_time_base + elapsed)
+    -- whole seconds are added as an integer: a float here has 24 bits, and the sum was rounded to 128 s
+    return self.node_time_base + math.floor(os.clock() - self.clock_base)
   end
   return 0
 end
@@ -843,14 +639,13 @@ end
 
 -- Send a direct message to a contact
 function Client:send_dm(contact_idx, text)
-  local contact = self.contacts[contact_idx]
-  if not contact then
+  local prefix = self:contact_prefix(contact_idx)
+  if not prefix then
     self:emit("error", "invalid contact index")
     return false
   end
 
   local ts = self:get_timestamp()
-  local prefix = contact.prefix
   local payload = string.pack("<BBB I4", CMD_SEND_TXT_MSG, 0x00, 0x00, ts) .. prefix .. text
   return self:send_frame(payload)
 end
@@ -936,21 +731,30 @@ function Client:logout()
   return self:send_frame(payload)
 end
 
--- Look up contact name by 6-byte prefix
-function Client:lookup_name(prefix6)
-  local idx = self.prefix_map[prefix6]
-  if idx and self.contacts[idx] then
-    return self.contacts[idx].name
-  end
-  return string.format("%02x%02x%02x%02x%02x%02x",
-    string.byte(prefix6, 1), string.byte(prefix6, 2),
-    string.byte(prefix6, 3), string.byte(prefix6, 4),
-    string.byte(prefix6, 5), string.byte(prefix6, 6))
+-- The six key bytes of a contact, as the node wants them
+function Client:contact_prefix(idx)
+  local c = self.contacts
+  return c.key1[idx] and string.pack(KEY, c.key1[idx], c.key2[idx])
 end
 
--- Find a contact index by 6-byte prefix
-function Client:find_by_prefix(prefix6)
-  return self.prefix_map[prefix6]
+-- Name of the contact whose six key bytes are at pos in data, or those bytes in hex
+function Client:lookup_name(data, pos)
+  local idx = self:find_contact(data, pos)
+  if idx then
+    return self.contacts.names[idx]
+  end
+  return string.format("%02x%02x%02x%02x%02x%02x", string.byte(data, pos, pos + 5))
+end
+
+-- Index of the contact whose six key bytes are at pos in data
+function Client:find_contact(data, pos)
+  local k1, k2 = string.unpack(KEY, data, pos)
+  local key2 = self.contacts.key2
+  -- a search, as a map from key to index cost more than the keys
+  for idx, k in ipairs(self.contacts.key1) do
+    if k == k1 and key2[idx] == k2 then return idx end
+  end
+  return nil
 end
 
 return Client
