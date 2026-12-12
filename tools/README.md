@@ -28,6 +28,14 @@ Run the first two after any change to the game or to a stock bot.
 
 `UPDATE=1 tools/kilo/check.sh` rewrites what the cases expect, so read the diff before keeping it. The key script format and the harness's settings are at the top of `harness.c`. Pointers are 8 bytes on the host, so the row table costs twice what it does on the device and the heap figures it prints are high by that much.
 
+## mesh
+
+For the MeshCore client (`sd_files/lua/mesh.lua`).
+
+- `lua5.4 tools/mesh/tests.lua` checks the client's pieces on the host, with the socket and terminal stubbed: contacts loaded, looked up by key, updated and added by adverts, and left out when the list is full or memory is low; timestamps; the message buffer; and what `-v` and a log file add.
+- `lua5.4 tools/mesh/session.lua [-raw] [-root SD_FILES] [client arguments]` runs the whole client on the host against a scripted node and keyboard (contacts, messages both ways, every command, every packet kind) and prints the frames it sent, its log file and its screens. With `-raw` it prints every terminal call instead, and two trees can be compared: run it with `-root` on a copy of the old `sd_files` and on this one, in each of the four modes (no arguments, `-v`, `host 5000 log.txt`, both), and `diff` the outputs. Host Lua is 5.4 with 64-bit numbers; the device has 5.5 with 32-bit ones, where a loop variable cannot be assigned to and a float cannot hold an epoch.
+- `tools/mesh/fakenode.py PORT CONTACTS [MESSAGES]` stands in for a companion radio, so the client can be run in picocalc-sim without one: start it, then `tools/sim/run.sh` with `WIFI=1` and a script that types `mesh <this machine's address> PORT`. The status bar's `Mem:` figure after the contacts load is the number to watch.
+
 ## sim
 
 For picocalc-sim, expected in `picocalc_sim` beside this repository.
