@@ -263,7 +263,7 @@ Sets the CPU clock speed
 1. `speed : number` - The desired clock speed in MHz
 
 **Returns**
-1. `boolean` - Whether or not the CPU clock was able to be set
+1. `boolean` - Whether or not the CPU clock was able to be set. `false`, with the speed unchanged, for a speed the clock generator cannot produce exactly
 
 ## `repeatTimer(interval, callback)`
 Sets up a repeating timer to run a Lua function. Only one timer can be set at a time and calling this function will cancel the previous timer if one was set

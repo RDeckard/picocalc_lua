@@ -113,22 +113,28 @@ void draw_sprite_local(i16 x, i16 y, Spritesheet* sprite, u8 spriteid, u8 flip) 
 }
 
 void draw_line_local(i16 x0, i16 y0, i16 x1, i16 y1, Color color) {
-	i16 dx =  abs(x1-x0);
-	i16 sx = x0 < x1 ? 1 : -1;
-	i16 dy = -abs(y1-y0);
-	i16 sy = y0<y1 ? 1 : -1;
-	i16 err = dx + dy;  /* error value e_xy */
+	if ((x0 < 0 && x1 < 0) || (x0 >= LCD_WIDTH && x1 >= LCD_WIDTH) ||
+			(y0 < 0 && y1 < 0) || (y0 >= MEM_HEIGHT && y1 >= MEM_HEIGHT)) return;
+	// wider than the coordinates, as these sums pass 16 bits on a long line
+	int x = x0, y = y0;
+	int dx =  abs(x1-x0);
+	int sx = x0 < x1 ? 1 : -1;
+	int dy = -abs(y1-y0);
+	int sy = y0<y1 ? 1 : -1;
+	int err = dx + dy;  /* error value e_xy */
 	while (1) {   /* loop */
-		draw_point(x0, y0, color);
-		if (x0 == x1 && y0 == y1) break;
-		i16 e2 = 2*err;
+		draw_point(x, y, color);
+		if (x == x1 && y == y1) break;
+		// the rest of the line is off the screen
+		if ((sx > 0 ? x >= LCD_WIDTH : x < 0) || (sy > 0 ? y >= MEM_HEIGHT : y < 0)) break;
+		int e2 = 2*err;
 		if (e2 >= dy) { /* e_xy+e_x > 0 */
 			err += dy;
-			x0 += sx;
+			x += sx;
 		}
 		if (e2 <= dx) { /* e_xy+e_y < 0 */
 			err += dx;
-			y0 += sy;
+			y += sy;
 		}
 	}
 }
@@ -173,6 +179,11 @@ void draw_fill_polygon_local(int n, float* points, Color color) {
 		if (points[i + 1] < minY) minY = points[i + 1];
 		if (points[i + 1] > maxY) maxY = points[i + 1];
 	}
+
+	// only the rows that exist: a point far off the screen would otherwise have this loop visit
+	// every row between
+	if (minY < 0) minY = 0;
+	if (maxY >= MEM_HEIGHT) maxY = MEM_HEIGHT - 1;
 
 	for (pixelY = minY; pixelY <= maxY; pixelY++) {
 

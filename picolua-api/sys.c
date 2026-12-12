@@ -50,7 +50,8 @@ uint32_t get_system_mhz() {
 }
 
 bool set_system_mhz(uint32_t clk) {
-	if (set_sys_clock_khz(clk * 1000ull, true)) {
+	// not required to succeed: the SDK would otherwise halt the device on a speed the PLL cannot make
+	if (set_sys_clock_khz(clk * 1000ull, false)) {
 		sound_setclk();
 		lcd_reset_pio();
 		return true;

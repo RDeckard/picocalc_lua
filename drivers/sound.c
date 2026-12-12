@@ -78,23 +78,25 @@ static int16_t sound_process(sound_channel_t* ch) {
 	
 	if (ch->table_mode != TABLE_SINGLE) {
 		if (ch->table_playrate != 0 && ch->counter % ABS(ch->table_playrate) == 0) {
-			ch->table_pos += SGN(ch->table_playrate);
-			if ((SGN(ch->table_playrate) == 1 && ch->table_pos >= ch->table_end) || 
-					SGN(ch->table_playrate) == -1 && ch->table_pos <= ch->table_start) {
+			// signed, as a step down from the table's first wave must not wrap round to its far end
+			int pos = ch->table_pos + SGN(ch->table_playrate);
+			if ((SGN(ch->table_playrate) == 1 && pos >= ch->table_end) ||
+					SGN(ch->table_playrate) == -1 && pos <= ch->table_start) {
 				switch (ch->table_mode) {
 					case TABLE_ONESHOT:
-						ch->table_pos -= SGN(ch->table_playrate);
+						pos -= SGN(ch->table_playrate);
 						ch->table_playrate = 0;
 						break;
 					case TABLE_PINGPONG:
-						ch->table_pos -= SGN(ch->table_playrate);
+						pos -= SGN(ch->table_playrate);
 						ch->table_playrate *= -1;
 						break;
 					case TABLE_LOOP:
-						ch->table_pos = (ch->table_playrate > 0 ? ch->table_start : ch->table_end);
+						pos = (ch->table_playrate > 0 ? ch->table_start : ch->table_end);
 						break;
 				}
 			}
+			ch->table_pos = CLAMP(pos, ch->table_start, ch->table_end);
 		}
 	}
 

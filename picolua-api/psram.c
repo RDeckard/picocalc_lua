@@ -385,7 +385,7 @@ static int l_psram_write(lua_State* L) {
     }
 
     // Clamp length to available space
-    if (offset + len > alloc_size) {
+    if (len > alloc_size - offset) {
         len = alloc_size - offset;
     }
 
@@ -416,7 +416,7 @@ static int l_psram_read(lua_State* L) {
     }
 
     // Clamp length
-    if (offset + len > alloc_size) {
+    if (len > alloc_size - offset) {
         len = alloc_size - offset;
     }
 
@@ -468,7 +468,7 @@ static int l_psram_fill(lua_State* L) {
     }
 
     // Clamp length
-    if (offset + len > alloc_size) {
+    if (len > alloc_size - offset) {
         len = alloc_size - offset;
     }
 
@@ -516,10 +516,10 @@ static int l_psram_copy(lua_State* L) {
     }
 
     // Clamp length
-    if (dest_offset + len > dest_size) {
+    if (len > dest_size - dest_offset) {
         len = dest_size - dest_offset;
     }
-    if (src_offset + len > src_size) {
+    if (len > src_size - src_offset) {
         len = src_size - src_offset;
     }
 
