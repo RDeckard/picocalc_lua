@@ -35,6 +35,10 @@
 // announces more window once a whole segment of it is free, so the record
 // needs that much room to spare (tls.c checks the sum)
 #define TCP_WND                     (13 * TCP_MSS)
+// send every growth of the announced window at once: by default lwIP keeps back
+// any under a quarter of the window, and a peer that needed less than that to
+// finish a TLS record waited over a second for its own probe timer instead
+#define TCP_WND_UPDATE_THRESHOLD    TCP_MSS
 #define TCP_MSS                     1460
 #define TCP_SND_BUF                 (2 * TCP_MSS)
 #define TCP_SND_QUEUELEN            ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))
