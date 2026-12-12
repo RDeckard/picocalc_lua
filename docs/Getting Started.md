@@ -1,6 +1,6 @@
 # PicoCalc Lua Getting Started
 
-You can download the latest binary releases from [here](https://github.com/sg/picocalc_lua/releases/latest). The firmware files are named after the board: `picolua-pico` and `picolua-picow` for RP2040 boards (Pico, Pico W), and `picolua-pico2`, `picolua-pico2w` and `picolua-pim2w` for RP2350 boards (Pico 2, Pico 2 W, Pimoroni Pico Plus 2 W).
+You can download the latest binary releases from [here](https://github.com/sg/picocalc_lua/releases/latest). The firmware files are named after the board: `picolua-pico` for the Pico (RP2040), and `picolua-pico2`, `picolua-pico2w` and `picolua-pim2w` for RP2350 boards (Pico 2, Pico 2 W, Pimoroni Pico Plus 2 W). The Pico W is not supported: it has too little RAM for the network buffers and the shell together.
 
 To flash an UF2 firmware to your Pico board, connect a USB cable to it while holding down the BOOTSEL button on it. The BOOTSEL button should be accessible through the grill slots on the back of the PicoCalc. Done correctly, the Pico should show up to your computer as a removable drive where you can simply copy the appropriate UF2 file to.
 

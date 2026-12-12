@@ -13,7 +13,6 @@ usage() {
     echo ""
     echo "Boards:"
     echo "  pico    - Raspberry Pi Pico (RP2040, no WiFi)"
-    echo "  picow   - Raspberry Pi Pico W (RP2040, WiFi)"
     echo "  pico2   - Raspberry Pi Pico 2 (RP2350, no WiFi)"
     echo "  pico2w  - Raspberry Pi Pico 2 W (RP2350, WiFi)"
     echo "  pim2w   - Pimoroni Pico Plus 2 W (RP2350, WiFi)"
@@ -24,7 +23,6 @@ usage() {
 board_to_pico_board() {
     case "$1" in
         pico)   echo "pico" ;;
-        picow)  echo "pico_w" ;;
         pico2)  echo "pico2" ;;
         pico2w) echo "pico2_w" ;;
         pim2w)  echo "pimoroni_pico_plus2_w_rp2350" ;;
@@ -32,7 +30,7 @@ board_to_pico_board() {
     esac
 }
 
-ALL_BOARDS="pico picow pico2 pico2w pim2w"
+ALL_BOARDS="pico pico2 pico2w pim2w"
 
 build_board() {
     board="$1"

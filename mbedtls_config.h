@@ -16,12 +16,10 @@
 // platform
 #define MBEDTLS_PLATFORM_C
 #define MBEDTLS_PLATFORM_MS_TIME_ALT
-#if !PICOCALC_SMALL_RAM
-// mbedtls runs inside lwIP's callbacks, in an interrupt on core 0, where the
-// SDK's malloc mutex must not be taken: with this set, lwIP's altcp layer
-// points mbedtls at lwIP's own heap instead, sized for it in lwipopts.h
+// mbedtls runs inside lwIP's callbacks, in an interrupt on the core that runs
+// Lua, where the SDK's malloc mutex must not be taken: with this set, lwIP's
+// altcp layer points mbedtls at lwIP's own heap instead, sized for it in lwipopts.h
 #define MBEDTLS_PLATFORM_MEMORY
-#endif
 
 // incoming records stay at the protocol's 16 KB, since servers such as
 // GitHub's release host send full-size records whatever the client asks;

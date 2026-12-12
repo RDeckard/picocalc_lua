@@ -16,16 +16,10 @@
 #define MEM_ALIGNMENT               4
 #define MEMP_NUM_TCP_SEG            32
 #define MEMP_NUM_ARP_QUEUE          10
-#if PICOCALC_SMALL_RAM
-// the Pico W keeps its TLS session on the C heap, so the lwIP heap stays small
-#define MEM_SIZE                    8192
-#define PBUF_POOL_SIZE              16
-#else
 // the heap also serves mbedtls (MBEDTLS_PLATFORM_MEMORY), whose session peaks
 // around 40 KB with its 16 KB record buffer and the server's certificates
 #define MEM_SIZE                    65536
 #define PBUF_POOL_SIZE              32
-#endif
 
 #define MEMP_NUM_TCP_PCB            8
 #define MEMP_NUM_TCP_PCB_LISTEN     4

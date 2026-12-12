@@ -13,7 +13,7 @@
 
   In the asset patterns {tag} is replaced with the release tag
   and {board} with the short board name build.sh uses (pico,
-  picow, pico2, pico2w, pim2w), derived from sys.board.
+  pico2, pico2w, pim2w), derived from sys.board.
 
 ]]
 

@@ -186,7 +186,7 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 # `sys` - System functions
 
 ## `board`
-The Pico board type as a string (e.g., `"pico"`, `"pico_w"`, `"pico2"`, `"pico2_w"`, `"pimoroni_pico_plus2_w_rp2350"`)
+The Pico board type as a string (e.g., `"pico"`, `"pico2"`, `"pico2_w"`, `"pimoroni_pico_plus2_w_rp2350"`)
 
 **Type:** `string`
 

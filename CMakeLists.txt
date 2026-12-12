@@ -91,6 +91,10 @@ target_link_libraries(picolua
 )
 
 if(PICO_CYW43_SUPPORTED)
+	# the network buffers and the shell together need more than the Pico W's 264 KB
+	if(PICO_PLATFORM STREQUAL "rp2040")
+		message(FATAL_ERROR "The Pico W is not supported: its RAM cannot hold the network buffers and the shell. Use a Pico 2 W.")
+	endif()
 	message(STATUS "WiFi support enabled")
 	target_link_libraries(picolua
 		pico_cyw43_arch_lwip_threadsafe_background
@@ -98,11 +102,6 @@ if(PICO_CYW43_SUPPORTED)
 		pico_mbedtls
 	)
 	target_compile_definitions(picolua PRIVATE PICOCALC_HAS_WIFI=1)
-	# the Pico W's 264 KB cannot spare the 64 KB lwIP heap and the doubled
-	# pbuf pool the RP2350 boards give TLS (see lwipopts.h, mbedtls_config.h)
-	if(PICO_PLATFORM STREQUAL "rp2040")
-		target_compile_definitions(picolua PRIVATE PICOCALC_SMALL_RAM=1)
-	endif()
 else()
 	message(STATUS "WiFi support disabled")
 endif()

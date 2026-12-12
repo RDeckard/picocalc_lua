@@ -139,7 +139,6 @@ end
 -- build.sh names firmware by these short names, not the SDK board names
 local BOARD_NAMES = {
   pico = "pico",
-  pico_w = "picow",
   pico2 = "pico2",
   pico2_w = "pico2w",
   pimoroni_pico_plus2_w_rp2350 = "pim2w",

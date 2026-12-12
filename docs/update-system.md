@@ -50,7 +50,7 @@ return {
 | `repo` | Repository name |
 | `download_base` | Base URL for downloading release assets. For GitHub this is `https://github.com/owner/repo/releases/download`. For Forgejo/Gitea: `https://your-instance.com/owner/repo/releases/download` |
 | `sd_asset` | Filename pattern for the SD card files archive. `{tag}` is replaced with the release tag |
-| `uf2_asset` | Filename pattern for firmware. `{tag}` is replaced with the release tag and `{board}` with the short board name `build.sh` uses (`pico`, `picow`, `pico2`, `pico2w`, `pim2w`), derived from `sys.board` |
+| `uf2_asset` | Filename pattern for firmware. `{tag}` is replaced with the release tag and `{board}` with the short board name `build.sh` uses (`pico`, `pico2`, `pico2w`, `pim2w`), derived from `sys.board` |
 
 ## Commands
 
@@ -119,7 +119,7 @@ Firmware `.uf2` files are downloaded to the uf2-loader application directory:
 
 | Board Type | Directory |
 |---|---|
-| `pico`, `pico_w` (RP2040) | `/pico1-apps/` |
+| `pico` (RP2040) | `/pico1-apps/` |
 | `pico2`, `pico2_w`, `pimoroni_pico_plus2_w_rp2350` (RP2350) | `/pico2-apps/` |
 
 The board type is detected automatically from `sys.board` and mapped to the short name `build.sh` uses, which replaces the `{board}` placeholder in the `uf2_asset` config field so the correct firmware variant is downloaded.
@@ -193,7 +193,6 @@ holding exactly the assets the updater expects:
 | `sys.board` | Firmware asset |
 |---|---|
 | `pico` | `picolua-pico-v0.2.0.uf2` |
-| `pico_w` | `picolua-picow-v0.2.0.uf2` |
 | `pico2` | `picolua-pico2-v0.2.0.uf2` |
 | `pico2_w` | `picolua-pico2w-v0.2.0.uf2` |
 | `pimoroni_pico_plus2_w_rp2350` | `picolua-pim2w-v0.2.0.uf2` |
