@@ -43,7 +43,7 @@ add_compile_definitions(PICOLUA_CSTACK=1)
 add_compile_definitions(UZLIB_DICT_CHUNK_BITS=12)
 pico_sdk_init()
 
-add_subdirectory(submodules/lua-5.5.0/src)
+add_subdirectory(submodules/lua-5.5.1/src)
 # FatFs itself from the vendored pico_fatfs, but not its tf_card.c: sdcard/
 # holds a copy that checks the card's CRCs
 add_subdirectory(submodules/pico_fatfs/pio/spi pio_spi)

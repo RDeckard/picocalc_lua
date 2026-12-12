@@ -16,6 +16,6 @@ target_include_directories(kilo
     ../pico_fatfs/fatfs
     ../../fatfs_conf
     ../../drivers
-    ../lua-5.4.8
+    ../lua-5.5.1/src
     ../../
 )

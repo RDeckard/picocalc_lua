@@ -55,7 +55,7 @@ static int l_credits(lua_State* L) {
 
 	printf("\x1b[93mSpecial thanks\n\x1b[96m  Willem van der Jagt (wkjagt)\n  Blair Leduc (blaireleduc.me)\n  James Churchill (pelrun)\n\n\x1b[m");
 	printf("\x1b[93mWi-fi, socket, TLS drivers, QSPI PSRAM,\n");
-	printf("\x1b[93mLua 5.5.0, Lua command shell & utilities\n\x1b[96m  Steve (hacks the) Gibson\n\x1b[37m  <steve@stevegibson.com>\n\n");
+	printf("\x1b[93m" LUA_RELEASE ", Lua command shell & utilities\n\x1b[96m  Steve (hacks the) Gibson\n\x1b[37m  <steve@stevegibson.com>\n\n");
 
 	printf("\x1b[37m,-----------------------------------.\n");
                 printf("|           In memory of            |\n");

@@ -50,15 +50,17 @@ See [Getting Started](docs/Getting%20Started.md) and [API.md](docs/API.md) for f
 
 ## Notes
 
-The lua-5.4.8 distribution is copied from the release source tarball with the following modifications:
+The lua-5.5.1 distribution is copied from the release source tarball with the following modifications:
 - Added src/CMakeLists.txt, which lists all of the .c files except lua.c and luac.c
 - Changed `LUA_32BITS` to `1` in luaconf.h
 - `luaL_loadfilex` and `readable` reworked to use `pico_fatfs` calls in lauxlib.c and loadlib.c
+- A string buffer that cannot grow collects garbage and tries again, in lauxlib.c
+- A C stack overflow is raised from how much stack is really left, in ldo.c, lstate.c and lstate.h
 
 ## References
 
 - [PicoCalc by Clockwork](https://www.clockworkpi.com/picocalc)
 - [Getting Started with Raspberry Pi Pico](https://datasheets.raspberrypi.com/pico/getting-started-with-pico.pdf)
 - [Raspberry Pi Pico C/C++ SDK](https://datasheets.raspberrypi.com/pico/raspberry-pi-pico-c-sdk.pdf)
-- [Lua 5.4 Reference Manual](https://www.lua.org/manual/5.4/manual.html)
+- [Lua 5.5 Reference Manual](https://www.lua.org/manual/5.5/manual.html)
 - [Programming in Lua](https://www.lua.org/pil/)
