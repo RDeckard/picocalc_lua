@@ -31,8 +31,10 @@
 #define LWIP_ICMP                   1
 #define LWIP_RAW                    1
 // a 16 KB TLS record has to fit the window before mbedtls can decrypt it,
-// since the window only reopens once the record is complete
-#define TCP_WND                     (12 * TCP_MSS)
+// since the window only reopens once the record is complete; and lwIP only
+// announces more window once a whole segment of it is free, so the record
+// needs that much room to spare (tls.c checks the sum)
+#define TCP_WND                     (13 * TCP_MSS)
 #define TCP_MSS                     1460
 #define TCP_SND_BUF                 (2 * TCP_MSS)
 #define TCP_SND_QUEUELEN            ((4 * (TCP_SND_BUF) + (TCP_MSS - 1)) / (TCP_MSS))

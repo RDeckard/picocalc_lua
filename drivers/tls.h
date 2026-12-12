@@ -22,7 +22,7 @@
 
 // must hold a whole TCP window: received bytes are only acknowledged once
 // read, so the window is what stops the peer when the reader lags
-#define TLS_RECV_BUF_SIZE   18432
+#define TLS_RECV_BUF_SIZE   19456
 
 // forward declarations
 struct altcp_pcb;

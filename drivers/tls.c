@@ -21,12 +21,17 @@
 
 _Static_assert(TLS_RECV_BUF_SIZE >= TCP_WND, "the TLS receive buffer must hold a whole TCP window");
 
+// header, IV, MAC and the most padding a record can carry around its content
+#define TLS_RECORD_OVERHEAD (5 + 16 + 48 + 256)
+_Static_assert(TCP_WND >= MBEDTLS_SSL_IN_CONTENT_LEN + TLS_RECORD_OVERHEAD + TCP_MSS,
+    "the TCP window must hold a whole TLS record with a segment to spare");
+
 // global tls config (shared, no cert verification)
 static struct altcp_tls_config* g_tls_config = NULL;
 static int g_tls_init_count = 0;
 
 // one static slot: the lwIP heap holds a single mbedtls session anyway, and
-// taking the 18 KB buffer from the C heap failed once the updater had
+// taking the 19 KB buffer from the C heap failed once the updater had
 // fragmented it unpacking an archive
 static tls_socket_t tls_slot;
 static bool tls_slot_used = false;
