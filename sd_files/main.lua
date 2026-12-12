@@ -73,7 +73,11 @@ end
 
 if fs.exists("shell.lua") then
   if term.read("\n\27[93mStart command shell? \27[97m[\27[92mY\27[97m]/n: ") ~= "n" then
-    dofile("shell.lua")
+    -- without debug information, which is a quarter of what the shell takes in memory;
+    -- KEEP_DEBUG_INFO = true in lua/picolua.conf brings back line numbers in its errors
+    local stripped = require("lua/modules/stripped")
+    stripped.require("lua/shell/modules/readline")
+    stripped.load("/shell.lua")()
   end
 end
 
