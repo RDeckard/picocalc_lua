@@ -109,33 +109,45 @@ case("plain download in small packets, 20 ms between reads", function()
   return note
 end)
 
-case("two plain downloads at once, 20 ms between reads", function()
-  -- each connection's unread backlog is held in packets from the one pool
-  local socks = { connected(socket.tcp, base), connected(socket.tcp, base) }
-  local bytes, open, longest, slow, began = { 0, 0 }, 2, 0, 0, os.clock()
+-- reads the sockets in turn to the end of each, 20 ms after every read, and fails on a wrong
+-- byte count or a wait of 0.3 s or more; labels and sizes are in the order of the sockets
+local function together(socks, labels, sizes, read)
+  local bytes, open, longest, where, began = {}, #socks, 0, "", os.clock()
+  for i = 1, #socks do bytes[i] = 0 end
   while open > 0 do
-    for i = 1, 2 do
+    for i = 1, #socks do
       if socks[i] then
         local t = os.clock()
-        local data = socks[i]:receive(4096, 8000)
+        local data = socks[i]:receive(read, 8000)
         local waited = os.clock() - t
         if not data or #data == 0 then
           socks[i]:close()
-          socks[i] = nil
+          socks[i] = false
           open = open - 1
         else
-          if waited > longest then longest = waited end
-          if waited >= 0.3 then slow = slow + 1 end
+          if waited > longest then
+            longest = waited
+            where = string.format(" after %s byte %d", labels[i], bytes[i])
+          end
           bytes[i] = bytes[i] + #data
           pause(0.02)
         end
       end
     end
   end
-  local note = string.format("%d and %d bytes in %.1f s, longest wait %.2f s", bytes[1], bytes[2], os.clock() - began, longest)
-  assert(bytes[1] == 400000 and bytes[2] == 400000, note)
-  assert(slow == 0, note .. ", " .. slow .. " waits of 0.3 s or more")
+  local got = {}
+  for i = 1, #socks do got[i] = bytes[i] .. " " .. labels[i] end
+  local note = string.format("%s bytes in %.1f s, longest wait %.2f s%s", table.concat(got, ", "),
+    os.clock() - began, longest, where)
+  for i = 1, #socks do assert(bytes[i] == sizes[i], note) end
+  assert(longest < 0.3, note)
   return note
+end
+
+case("two plain downloads at once, 20 ms between reads", function()
+  -- each connection's unread backlog is held in packets from the one pool
+  local socks = { connected(socket.tcp, base), connected(socket.tcp, base) }
+  return together(socks, { "first", "second" }, { 400000, 400000 }, 4096)
 end)
 
 local function tls_download(port, size, gap)
@@ -159,34 +171,16 @@ case("TLS and plain downloads at once, 20 ms between reads", function()
   -- a TLS record still to be decrypted and a plain backlog both wait in packets from the pool
   local secure, plain = connected(socket.tls, base + 3), connected(socket.tcp, base)
   secure:send("GET / HTTP/1.0\r\n\r\n")
-  local socks, bytes, open, longest, began = { secure, plain }, { 0, 0 }, 2, 0, os.clock()
-  local where = ""
-  while open > 0 do
-    for i = 1, 2 do
-      if socks[i] then
-        local t = os.clock()
-        local data = socks[i]:receive(2048, 8000)
-        local waited = os.clock() - t
-        if not data or #data == 0 then
-          socks[i]:close()
-          socks[i] = nil
-          open = open - 1
-        else
-          if waited > longest then
-            longest = waited
-            where = string.format(" after %s byte %d", i == 1 and "TLS" or "plain", bytes[i])
-          end
-          bytes[i] = bytes[i] + #data
-          pause(0.02)
-        end
-      end
-    end
-  end
-  local note = string.format("%d TLS and %d plain bytes in %.1f s, longest wait %.2f s%s", bytes[1], bytes[2],
-    os.clock() - began, longest, where)
-  assert(bytes[1] == 100000 and bytes[2] == 400000, note)
-  assert(longest < 0.3, note)
-  return note
+  return together({ secure, plain }, { "TLS", "plain" }, { 100000, 400000 }, 2048)
+end)
+
+case("TLS download started while two plain readers lag, 20 ms between reads", function()
+  -- the plain backlogs are moved into the heap that the TLS session opened after them needs
+  local first, second = connected(socket.tcp, base), connected(socket.tcp, base)
+  pause(0.5)
+  local secure = connected(socket.tls, base + 3)
+  secure:send("GET / HTTP/1.0\r\n\r\n")
+  return together({ first, second, secure }, { "first", "second", "TLS" }, { 400000, 400000, 100000 }, 2048)
 end)
 
 case("TLS download after a short handshake, reads of 4096", function()
