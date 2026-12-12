@@ -218,7 +218,10 @@ void lua_main() {
 
 		if (fs_exists(STARTUP_FILE)) {
 			lua_pre_script(L);
-			luaL_dofile(L, STARTUP_FILE);
+			if (luaL_dofile(L, STARTUP_FILE) != LUA_OK) {
+				const char *msg = lua_tostring(L, -1);
+				fprintf(stderr, "%s\n", msg ? msg : STARTUP_FILE " failed");
+			}
 			lua_post_script(L);
 		}
 	}
