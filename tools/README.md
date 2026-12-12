@@ -36,11 +36,26 @@ For the MeshCore client (`sd_files/lua/mesh.lua`).
 - `lua5.4 tools/mesh/session.lua [-raw] [-root SD_FILES] [client arguments]` runs the whole client on the host against a scripted node and keyboard (contacts, messages both ways, every command, every packet kind) and prints the frames it sent, its log file and its screens. With `-raw` it prints every terminal call instead, and two trees can be compared: run it with `-root` on a copy of the old `sd_files` and on this one, in each of the four modes (no arguments, `-v`, `host 5000 log.txt`, both), and `diff` the outputs. Host Lua is 5.4 with 64-bit numbers; the device has 5.5 with 32-bit ones, where a loop variable cannot be assigned to and a float cannot hold an epoch.
 - `tools/mesh/fakenode.py PORT CONTACTS [MESSAGES]` stands in for a companion radio, so the client can be run in picocalc-sim without one: start it, then `tools/sim/run.sh` with `WIFI=1` and a script that types `mesh <this machine's address> PORT`. The status bar's `Mem:` figure after the contacts load is the number to watch.
 
+## firmware
+
+Checks and measurements of a built firmware, run in picocalc-sim through `tools/sim/run.sh`. Each takes the UF2 to run, and the scripts they put on the card are in `tools/firmware/card/lua`.
+
+| Command | What it does |
+|---|---|
+| `tools/firmware/check.sh UF2 [TEXT]` | Runs `fwcheck.lua`: Break and timers after a script has used `debug.sethook`, out-of-range arguments to `psram`, `draw`, `sound` and `sys.setClock`, file seek, `tail` and `fs.copy`. Prints a line for each case and exits 0 when all passed. A case that freezes or halts the device is reported as the one the device stopped in. |
+| `tools/firmware/net.sh UF2 [TEXT]` | Starts `netserver.py` on this machine and runs `fwnet.lua` with Wi-Fi joined: 40 pings, 400 KB plain downloads with a reader that pauses, a download in small packets, and 100 KB TLS downloads in full-size records with several read sizes and two handshake sizes. Needs `openssl` for the two certificates it makes and deletes. |
+| `tools/firmware/measure.sh UF2 [prompt\|lua]` | Prints what the shell holds at its prompt, then what tables, strings, closures and compiled files cost, the largest string that can be made, interpreter speed, and how far free memory dips under each collector setting. For comparing two builds. |
+
+Run the first two after any change to the firmware. With TEXT only the cases whose names contain it run, which is how to see past a case that stops an older firmware: v0.6.10 fails most of them. `PLAIN=1` is for a board without Wi-Fi. The simulator reaches this machine's 127.0.0.1 at 10.0.2.2, which is the address the scripts connect to.
+
+A check that the firmware prints why `main.lua` failed is by eye: run `tools/sim/run.sh` with an `OVERLAY` holding a `main.lua` that raises an error and a script that takes a screenshot.
+
 ## sim
 
 For picocalc-sim, expected in `picocalc_sim` beside this repository.
 
-- `tools/sim/run.sh UF2 SCRIPT [OUTDIR]` builds a card from `sd_files`, boots the firmware without a window, brings up the shell and plays SCRIPT (keys, waits and screenshots). `WIFI=1` joins the simulator's access point first; `PLAIN=1` is for boards without Wi-Fi; `OVERLAY=dir` adds files to the card.
+- `tools/sim/run.sh UF2 SCRIPT [OUTDIR]` builds a card from `sd_files`, boots the firmware without a window, brings up the shell and plays SCRIPT (keys, waits and screenshots). `WIFI=1` joins the simulator's access point first; `PLAIN=1` is for boards without Wi-Fi; `OVERLAY=dir` adds files to the card; `PULL="/a.txt /b.txt"` copies files the run wrote on the card into OUTDIR afterwards, which is how a test script reports in text instead of on the screen.
+- `tools/sim/cardfile.py IMAGE /path/on/card` prints one file from a card image.
 - `tools/sim/sheet.py OUT.png COLUMNS [--crop x0,y0,x1,y1] [--scale K] IN.png...` puts screenshots side by side.
 - `tools/sim/card/lua` is copied onto every card the runner builds:
   - `blocks.lua` prints the largest free block and how much memory can be had in 4 KB blocks;
