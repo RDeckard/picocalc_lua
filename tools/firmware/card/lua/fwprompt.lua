@@ -13,13 +13,5 @@ for name in pairs(package.loaded) do modules[#modules + 1] = name end
 table.sort(modules)
 out:write("loaded: " .. table.concat(modules, " ") .. "\n")
 
-local commands, text = 0, 0
-for _, def in pairs(shell and shell.commands or {}) do
-  commands = commands + 1
-  for _, v in pairs(def) do
-    if type(v) == "string" then text = text + #v end
-  end
-end
-out:write(string.format("shell.commands: %d entries holding %d bytes of text\n", commands, text))
 out:close()
 print("fwprompt done")
