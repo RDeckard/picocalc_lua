@@ -45,7 +45,7 @@ static size_t recv_buf_read(socket_handle_t* sock, uint8_t* data, size_t maxlen)
 }
 
 // drain pending pbuf into circular buffer
-// pending_pbuf holds the entire pbuf chain, pending_pbuf_offset is the
+// pending_pbuf holds the packets not yet copied, pending_pbuf_offset is the
 // byte offset into the chain (across all segments) where uncopied data starts
 static size_t drain_pending_pbuf(socket_handle_t* sock) {
     size_t total_copied = 0;
@@ -69,10 +69,10 @@ static size_t drain_pending_pbuf(socket_handle_t* sock) {
         }
     }
 
-    // if all data drained, free the pbuf
-    if (p != NULL && sock->pending_pbuf_offset >= p->tot_len) {
-        pbuf_free(p);
-        sock->pending_pbuf = NULL;
+    // give back the packets already copied now: a reader slower than the sender may never
+    // empty the chain, and holding all of it until then would use up the packet pool
+    if (p != NULL) {
+        sock->pending_pbuf = pbuf_free_header(p, (u16_t)sock->pending_pbuf_offset);
         sock->pending_pbuf_offset = 0;
     }
 
@@ -127,9 +127,9 @@ static err_t tcp_recv_callback(void* arg, struct tcp_pcb* tpcb, struct pbuf* p, 
         offset += copied;
 
         if (copied < avail) {
-            // buffer full -- retain the pbuf and record where we stopped
-            sock->pending_pbuf = p;
-            sock->pending_pbuf_offset = offset;
+            // buffer full -- keep what is not yet copied
+            sock->pending_pbuf = pbuf_free_header(p, (u16_t)offset);
+            sock->pending_pbuf_offset = 0;
             // ACK only what we copied
             tcp_recved(tpcb, total_copied);
             return ERR_OK;
@@ -927,7 +927,9 @@ static uint8_t ping_recv_callback(void* arg, struct raw_pcb* pcb,
         state->success = true;
         state->done = true;
 
-        return 1;  // consume the packet
+        // a packet this callback takes is its own to free
+        pbuf_free(p);
+        return 1;
     }
 
     return 0;  // not our packet, don't consume
