@@ -13,6 +13,7 @@
 #   OVERLAY       a directory copied over the card's files, for test scripts and data
 #   SD            a card tree to use instead of this repo's sd_files
 #   WIFI=1        join the simulator's access point before SCRIPT starts
+#   WIFI=nojoin   have the access point there and leave starting Wi-Fi and joining to SCRIPT
 #   PLAIN=1       the board has no Wi-Fi, so the boot asks only whether to start the shell
 #   PULL          files to copy off the card into OUTDIR after the run, such as "/checks.txt /log.txt"
 #   FORWARD       [ADDR:]HOSTPORT:PORT, a port on this machine that leads to PORT on the device
@@ -54,7 +55,7 @@ cp -r "$here/card"/. "$work/card/"
     # a board with Wi-Fi first asks whether to connect, and the stored settings are not on this card
     [ -n "$PLAIN" ] || printf 'type n\\n\nwait 1500\n'
     printf 'type y\\n\nwait 4000\n'
-    [ -n "$WIFI" ] && printf 'type run /lua/simwifi.lua\\n\nwait 16000\n'
+    [ -n "$WIFI" ] && [ "$WIFI" != nojoin ] && printf 'type run /lua/simwifi.lua\\n\nwait 16000\n'
     cat "$script"
     echo 'quit 0'
 } > "$work/run.pcs"

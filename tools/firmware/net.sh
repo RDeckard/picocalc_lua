@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs card/lua/fwnet.lua on a Wi-Fi firmware in picocalc-sim against netserver.py: pings, plain
+# Starts Wi-Fi with card/lua/fwwifi.lua, first with memory short and then with it free, and then
+# runs card/lua/fwnet.lua on a Wi-Fi firmware in picocalc-sim against netserver.py: pings, plain
 # downloads with a slow reader, TLS downloads in full-size records, and connections made to the device.
 # Then it runs card/lua/fwbreak.lua and presses Break in each of its waits.
 #
@@ -32,11 +33,12 @@ cp -r "$here/card" "$work/card"
 printf '%s\n' "$base" > "$work/card/fwnet.port"
 [ -n "$2" ] && printf '%s\n' "$2" > "$work/card/fwnet.only"
 {
+    printf 'type run /lua/fwwifi.lua\\n\nwait 20000\n'
     printf 'type run /lua/fwnet.lua\\n\nwait %s\nscreenshot fwnet.png\n' "${WAIT_MS:-200000}"
     printf 'type run /lua/fwbreak.lua\\n\nwait 4000\nkey brk\nwait 3000\nkey brk\nwait 3000\nkey brk\nwait 3000\n'
 } > "$work/keys.pcs"
 
-WIFI=1 FORWARD="127.0.0.1:$((base + 5)):7000" OVERLAY="$work/card" PULL="/fwnet.txt /fwbreak.txt" \
+WIFI=nojoin FORWARD="127.0.0.1:$((base + 5)):7000" OVERLAY="$work/card" PULL="/fwwifi.txt /fwnet.txt /fwbreak.txt" \
     "$here/../sim/run.sh" "$1" "$work/keys.pcs" "$work" || true
 
 [ -n "$VERBOSE" ] && sed 's/^/server: /' "$work/server.log"
@@ -44,11 +46,12 @@ if [ ! -f "$work/fwnet.txt" ]; then
     echo "FAIL: the script wrote no results (did the shell start and Wi-Fi join?)"
     exit 1
 fi
-touch "$work/fwbreak.txt"
+touch "$work/fwbreak.txt" "$work/fwwifi.txt"
+grep -v '^start \|^wifi done' "$work/fwwifi.txt" || true
 grep -v '^start ' "$work/fwnet.txt" || true
 grep -v '^start \|^breaks done' "$work/fwbreak.txt" || true
 status=0
-grep -q '^FAIL ' "$work/fwnet.txt" "$work/fwbreak.txt" && status=1
+grep -q '^FAIL ' "$work/fwwifi.txt" "$work/fwnet.txt" "$work/fwbreak.txt" && status=1
 if ! grep -q '^done' "$work/fwnet.txt"; then
     echo "FAIL $(grep '^start ' "$work/fwnet.txt" | tail -1 | cut -c7-): the device stopped in this case"
     status=1
