@@ -307,6 +307,8 @@ void sound_off(uint8_t ch) {
 void sound_stop(uint8_t ch) {
 	if (ch >= CHANNELS) return;
 
+	// with it, a note set to start within the buffer now being filled
+	schedule_chs[ch].start_at = -1;
 	sound_chs[ch].playing = false;
 }
 
@@ -337,6 +339,7 @@ void sound_setpitch(uint8_t ch, float pitch, bool relative) {
 
 void sound_stopall() {
 	for (int n = 0; n < CHANNELS; n++) {
+		schedule_chs[n].start_at = -1;
 		sound_chs[n].playing = false;
 	}
 }
