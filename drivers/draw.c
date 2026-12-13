@@ -238,102 +238,49 @@ Color draw_color_mul(Color c, float factor) {
 }
 
 typedef struct {
-	Color c1, c2;
-	int x1, x2;
-} span_t;
+	int x, y;
+	Color c;
+} vertex_t;
 
-static void draw_span(span_t span, int y) {
-	int xdiff = span.x2 - span.x1;
-	if(xdiff == 0)
-		return;
-
-	Color colordiff = draw_color_subtract(span.c2, span.c1);
-
-	float factor = 0.0f;
-	float factorStep = 1.0f / (float)xdiff;
-
-	// draw each pixel in the span
-	for(int x = span.x1; x < span.x2; x++) {
-		draw_point(x, y, draw_color_add(span.c1, draw_color_mul(colordiff, factor)));
-		factor += factorStep;
-	}
+// the colour the fraction t of the way from a to b, with each channel worked out on its own
+static Color color_between(Color a, Color b, float t) {
+	int red = RED(a) + (int)((RED(b) - RED(a)) * t);
+	int green = GREEN(a) + (int)((GREEN(b) - GREEN(a)) * t);
+	int blue = BLUE(a) + (int)((BLUE(b) - BLUE(a)) * t);
+	return RGB(red, green, blue);
 }
 
-typedef struct {
-	Color c1, c2;
-	int x1, y1, x2, y2;
-} edge_t;
-
-static void draw_spans_between_edges(edge_t e1, edge_t e2) {
-	// calculate difference between the y coordinates
-	// of the first edge and return if 0
-	float e1ydiff = (float)(e1.y2 - e1.y1);
-	if(e1ydiff == 0.0f)
-		return;
-
-	// calculate difference between the y coordinates
-	// of the second edge and return if 0
-	float e2ydiff = (float)(e2.y2 - e2.y1);
-	if(e2ydiff == 0.0f)
-		return;
-
-	// calculate differences between the x coordinates
-	// and colors of the points of the edges
-	float e1xdiff = (float)(e1.x2 - e1.x1);
-	float e2xdiff = (float)(e2.x2 - e2.x1);
-	Color e1colordiff = (e1.c2 - e1.c1);
-	Color e2colordiff = (e2.c2 - e2.c1);
-
-	// calculate factors to use for interpolation
-	// with the edges and the step values to increase
-	// them by after drawing each span
-	float factor1 = (float)(e2.y1 - e1.y1) / e1ydiff;
-	float factorStep1 = 1.0f / e1ydiff;
-	float factor2 = 0.0f;
-	float factorStep2 = 1.0f / e2ydiff;
-
-	// loop through the lines between the edges and draw spans
-	for(int y = e2.y1; y < e2.y2; y++) {
-		// create and draw span
-		span_t span = {e1.c1 + (e1colordiff * factor1),
-							e1.x1 + (int)(e1xdiff * factor1),
-							e2.c1 + (e2colordiff * factor2),
-							e2.x1 + (int)(e2xdiff * factor2)};
-		draw_span(span, y);
-
-		// increase factors
-		factor1 += factorStep1;
-		factor2 += factorStep2;
-	}
+// where the edge from a to b crosses row y, and the colour there
+static vertex_t edge_at(vertex_t a, vertex_t b, int y) {
+	float t = b.y == a.y ? 0.0f : (float)(y - a.y) / (float)(b.y - a.y);
+	vertex_t v = {a.x + (int)((b.x - a.x) * t), y, color_between(a.c, b.c, t)};
+	return v;
 }
 
 void draw_triangle_shaded_local(Color c1, float x1, float y1, Color c2, float x2, float y2, Color c3, float x3, float y3) {
-	// create edges for the triangle
-	edge_t edges[3] = {
-		{c1, (int)x1, (int)y1, c2, (int)x2, (int)y2},
-		{c2, (int)x2, (int)y2, c3, (int)x3, (int)y3},
-		{c3, (int)x3, (int)y3, c1, (int)x1, (int)y1}
-	};
+	vertex_t top = {(int)x1, (int)y1, c1}, mid = {(int)x2, (int)y2, c2}, low = {(int)x3, (int)y3, c3}, swap;
+	if (mid.y < top.y) { swap = top; top = mid; mid = swap; }
+	if (low.y < top.y) { swap = top; top = low; low = swap; }
+	if (low.y < mid.y) { swap = mid; mid = low; low = swap; }
 
-	int maxLength = 0;
-	int longEdge = 0;
+	// only the rows and columns that exist, so that a corner far off the screen costs no time
+	int first = top.y < 0 ? 0 : top.y;
+	int last = low.y >= MEM_HEIGHT ? MEM_HEIGHT - 1 : low.y;
 
-	// find edge with the greatest length in the y axis
-	for(int i = 0; i < 3; i++) {
-		int length = edges[i].y2 - edges[i].y1;
-		if(length > maxLength) {
-			maxLength = length;
-			longEdge = i;
+	for (int y = first; y <= last; y++) {
+		// one end of the row is on the edge that runs the whole height, the other on the
+		// shorter edge that passes this row
+		vertex_t a = edge_at(top, low, y);
+		vertex_t b = y < mid.y ? edge_at(top, mid, y) : edge_at(mid, low, y);
+		if (b.x < a.x) { swap = a; a = b; b = swap; }
+
+		int from = a.x < 0 ? 0 : a.x;
+		int to = b.x >= LCD_WIDTH ? LCD_WIDTH - 1 : b.x;
+		for (int x = from; x <= to; x++) {
+			float t = b.x == a.x ? 0.0f : (float)(x - a.x) / (float)(b.x - a.x);
+			draw_point(x, y, color_between(a.c, b.c, t));
 		}
 	}
-
-	int shortEdge1 = (longEdge + 1) % 3;
-	int shortEdge2 = (longEdge + 2) % 3;
-
-	// draw spans between edges; the long edge can be drawn
-	// with the shorter edges to draw the full triangle
-	draw_spans_between_edges(edges[longEdge], edges[shortEdge1]);
-	draw_spans_between_edges(edges[longEdge], edges[shortEdge2]);
 }
 
 // todo: blit, roto-scale, etc.
@@ -415,7 +362,8 @@ int draw_fifo_receiver(uint32_t message) {
 			c3 = multicore_fifo_pop_blocking_inline();
 			x3 = multicore_fifo_pop_blocking_inline();
 			y3 = multicore_fifo_pop_blocking_inline();
-			draw_triangle_shaded_local((Color)c1, (float)x1, (float)y1, (Color)c2, (float)x2, (float)y2, (Color)c3, (float)x3, (float)y3);
+			// the coordinates were sent as signed whole numbers
+			draw_triangle_shaded_local((Color)c1, (float)(int32_t)x1, (float)(int32_t)y1, (Color)c2, (float)(int32_t)x2, (float)(int32_t)y2, (Color)c3, (float)(int32_t)x3, (float)(int32_t)y3);
 			return 1;
 
 		case FIFO_DRAW_SPRITE:

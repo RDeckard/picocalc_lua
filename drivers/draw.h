@@ -134,16 +134,17 @@ static inline void draw_fill_polygon(int n, float* points, Color color) {
 static inline void draw_triangle_shaded(Color c1, float x1, float y1, Color c2, float x2, float y2, Color c3, float x3, float y3) {
 	if (get_core_num() == 0) draw_triangle_shaded_local(c1, x1, y1, c2, x2, y2, c3, x3, y3);
 	else {
+		// through a signed type, as a negative coordinate has no unsigned value to convert to
 		multicore_fifo_push_blocking_inline(FIFO_DRAW_TRI);
 		multicore_fifo_push_blocking_inline((uint32_t)c1);
-		multicore_fifo_push_blocking_inline((uint32_t)x1);
-		multicore_fifo_push_blocking_inline((uint32_t)y1);
+		multicore_fifo_push_blocking_inline((uint32_t)(int32_t)x1);
+		multicore_fifo_push_blocking_inline((uint32_t)(int32_t)y1);
 		multicore_fifo_push_blocking_inline((uint32_t)c2);
-		multicore_fifo_push_blocking_inline((uint32_t)x2);
-		multicore_fifo_push_blocking_inline((uint32_t)y2);
+		multicore_fifo_push_blocking_inline((uint32_t)(int32_t)x2);
+		multicore_fifo_push_blocking_inline((uint32_t)(int32_t)y2);
 		multicore_fifo_push_blocking_inline((uint32_t)c3);
-		multicore_fifo_push_blocking_inline((uint32_t)x3);
-		multicore_fifo_push_blocking_inline((uint32_t)y3);
+		multicore_fifo_push_blocking_inline((uint32_t)(int32_t)x3);
+		multicore_fifo_push_blocking_inline((uint32_t)(int32_t)y3);
 	}
 }
 
