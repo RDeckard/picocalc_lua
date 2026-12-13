@@ -38,3 +38,10 @@ void* _sbrk(int incr) {
 	heap_end += incr;
 	return previous;
 }
+
+// libgcc's arithmetic routines carry unwind tables that refer to these, and its own versions
+// bring in the C++ exception unwinder: 4 KB of code that the SDK's link places in RAM, in a
+// program that raises no exceptions
+void __aeabi_unwind_cpp_pr0(void) {}
+void __aeabi_unwind_cpp_pr1(void) {}
+void __aeabi_unwind_cpp_pr2(void) {}
