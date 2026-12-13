@@ -54,7 +54,7 @@ A check that the firmware prints why `main.lua` failed is by eye: run `tools/sim
 
 For picocalc-sim, expected in `picocalc_sim` beside this repository.
 
-- `tools/sim/run.sh UF2 SCRIPT [OUTDIR]` builds a card from `sd_files`, boots the firmware without a window, brings up the shell and plays SCRIPT (keys, waits and screenshots). `WIFI=1` joins the simulator's access point first, and `WIFI=nojoin` leaves starting Wi-Fi to SCRIPT; `FORWARD=HOSTPORT:PORT` has a port on this machine lead to one on the device; `PLAIN=1` is for boards without Wi-Fi; `OVERLAY=dir` adds files to the card; `PULL="/a.txt /b.txt"` copies files the run wrote on the card into OUTDIR afterwards, which is how a test script reports in text instead of on the screen.
+- `tools/sim/run.sh UF2 SCRIPT [OUTDIR]` builds a card from `sd_files`, boots the firmware without a window, brings up the shell and plays SCRIPT (keys, waits and screenshots). `WIFI=1` joins the simulator's access point first, and `WIFI=nojoin` leaves starting Wi-Fi to SCRIPT; `FORWARD=HOSTPORT:PORT` has a port on this machine lead to one on the device; `PLAIN=1` is for boards without Wi-Fi; `OVERLAY=dir` adds files to the card; `PULL="/a.txt /b.txt"` copies files the run wrote on the card into OUTDIR afterwards, which is how a test script reports in text instead of on the screen. `SIMLOG=/full/path` keeps what the simulator itself prints, which is where it says that a core has locked up.
 - `tools/sim/cardfile.py IMAGE /path/on/card` prints one file from a card image.
 - `tools/sim/sheet.py OUT.png COLUMNS [--crop x0,y0,x1,y1] [--scale K] IN.png...` puts screenshots side by side.
 - `tools/sim/card/lua` is copied onto every card the runner builds:
