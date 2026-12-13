@@ -13,6 +13,8 @@ On 127.0.0.1, which the simulator's gateway address 10.0.2.2 leads to:
                the simulator forward to the device), sends "hello N" on each before reading any
                answer, and reports whether each answered "HELLO N"
     BASE + 4   UDP: sends each datagram back to where it came from
+    BASE + 6   plain TCP: reads an HTTP request with a body and answers with the body's length
+               and the sum of its bytes
 
 A TLS write that size goes out as full 16 KB records, which is what a release download looks like
 to the firmware. Each TLS connection's handshake size is printed, as it decides whether a firmware
@@ -119,6 +121,31 @@ def callback(port):
     return serve
 
 
+def http_sum(conn):
+    data = b""
+    while b"\r\n\r\n" not in data:
+        more = conn.recv(4096)
+        if not more:
+            return
+        data += more
+    head, body = data.split(b"\r\n\r\n", 1)
+    length = 0
+    for line in head.split(b"\r\n")[1:]:
+        field, _, value = line.partition(b":")
+        if field.strip().lower() == b"content-length":
+            length = int(value)
+    while len(body) < length:
+        more = conn.recv(4096)
+        if not more:
+            break
+        body += more
+    answer = b"%d %d" % (len(body), sum(body))
+    log("http:", answer.decode())
+    conn.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+                 % (len(answer), answer))
+    time.sleep(1)
+
+
 def echo_datagrams(port):
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", port))
@@ -169,7 +196,8 @@ def main():
     listen(base + 3, tls(contexts[1]))
     listen(base + 4, callback(base + 5))
     echo_datagrams(base + 4)
-    log("listening on", base, "to", base + 4)
+    listen(base + 6, http_sum)
+    log("listening on", base, "to", base + 4, "and", base + 6)
     while True:
         time.sleep(60)
 

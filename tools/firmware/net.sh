@@ -6,7 +6,7 @@
 #   tools/firmware/net.sh UF2 [TEXT]
 #
 # With TEXT only the cases whose names contain it run. BASE_PORT (default 9470) is the first of the
-# six local ports taken: five listeners, and one forwarded to port 7000 on the device. Certificates are made for the run with openssl and deleted
+# seven local ports taken: six listeners, and one (BASE_PORT + 5) forwarded to port 7000 on the device. Certificates are made for the run with openssl and deleted
 # after it. The exit status is 0 when every case passed.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)

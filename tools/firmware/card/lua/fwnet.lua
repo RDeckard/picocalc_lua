@@ -193,6 +193,22 @@ case("two datagrams answered before either is read", function()
   return note
 end)
 
+case("HTTP request with a body four times the send buffer", function()
+  local http = require("lua/modules/http")
+  local line, sum = {}, 0
+  for i = 1, 90 do
+    line[i] = string.char(32 + i)
+    sum = sum + 32 + i
+  end
+  local body = table.concat(line):rep(134)
+  sum = sum * 134
+  local response, err = http.post(string.format("http://%s:%d/sum", HOST, base + 6), body, "text/plain")
+  assert(response, "post failed: " .. tostring(err))
+  local want = string.format("%d %d", #body, sum)
+  assert(response.body == want, "sent " .. want .. ", the other end counted " .. tostring(response.body))
+  return want
+end)
+
 local function tls_download(port, size, gap)
   local sock = connected(socket.tls, port)
   sock:send("GET / HTTP/1.0\r\n\r\n")
