@@ -106,8 +106,8 @@ local shell = {
     lazy_commands = true,
     -- collector settings applied at startup; see shell:apply_gc
     gc = {
-      mode = "generational",
-      -- used when a program switches the collector to incremental
+      -- no mode: the firmware selects generational only where its Lua has that collector's fixes
+      -- these two are used whenever the collector is incremental
       pause = 120,
       stepmul = 600,
     },
@@ -1038,8 +1038,11 @@ function shell:execute(cmd, args, raw_input)
   end
   self.last_status = status
 
-  -- a hook the program left set would go on running in the shell
-  debug.sethook()
+  -- a hook the program left set would go on running in the shell; one that is not a Lua
+  -- function is the firmware's own, which firmware before 0.7.0 would not put back
+  if type(debug.gethook()) == "function" then
+    debug.sethook()
+  end
 
   -- blit buffer if in buffer mode (for screenshot support)
   if _G._buffer_mode_blit then
