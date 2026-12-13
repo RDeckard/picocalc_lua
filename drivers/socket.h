@@ -58,10 +58,6 @@ typedef struct socket_handle {
     struct pbuf* pending_pbuf;      // retained pbuf chain (NULL if none)
     size_t pending_pbuf_offset;     // byte offset into first pbuf segment
 
-    // for udp, store last received packet source
-    uint32_t last_recv_ip;
-    uint16_t last_recv_port;
-
     // connection/operation status
     volatile int last_error;
     volatile bool op_complete;

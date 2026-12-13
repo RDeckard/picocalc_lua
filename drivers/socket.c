@@ -281,6 +281,14 @@ static void add_spare(socket_handle_t* listen_sock) {
     cyw43_arch_lwip_end();
 }
 
+// a datagram is kept in the receive buffer behind its length and its sender, so that each read
+// gives one whole datagram and where that one came from
+typedef struct {
+    uint16_t len;
+    uint16_t port;
+    uint32_t ip;
+} udp_header_t;
+
 // UDP receive callback
 static void udp_recv_callback(void* arg, struct udp_pcb* upcb, struct pbuf* p,
                               const ip_addr_t* addr, u16_t port) {
@@ -290,15 +298,13 @@ static void udp_recv_callback(void* arg, struct udp_pcb* upcb, struct pbuf* p,
         return;
     }
 
-    // store sender info
-    sock->last_recv_ip = ip4_addr_get_u32(ip_2_ip4(addr));
-    sock->last_recv_port = port;
-
-    // copy data to receive buffer
-    struct pbuf* q = p;
-    while (q != NULL) {
-        recv_buf_write(sock, (uint8_t*)q->payload, q->len);
-        q = q->next;
+    // one that does not fit whole is dropped, which is what a full buffer does to datagrams anywhere
+    if (sizeof(udp_header_t) + p->tot_len <= SOCKET_RECV_BUF_SIZE - sock->recv_len) {
+        udp_header_t header = { p->tot_len, port, ip4_addr_get_u32(ip_2_ip4(addr)) };
+        recv_buf_write(sock, (const uint8_t*)&header, sizeof(header));
+        for (struct pbuf* q = p; q != NULL; q = q->next) {
+            recv_buf_write(sock, (uint8_t*)q->payload, q->len);
+        }
     }
 
     pbuf_free(p);
@@ -388,8 +394,6 @@ socket_handle_t* socket_udp_create(void) {
     sock->recv_head = 0;
     sock->recv_tail = 0;
     sock->recv_len = 0;
-    sock->last_recv_ip = 0;
-    sock->last_recv_port = 0;
     sock->last_error = SOCKET_OK;
     sock->op_complete = false;
     sock->timeout_ms = 0;
@@ -822,10 +826,15 @@ int socket_sendto(socket_handle_t* sock, const void* data, size_t len,
         ip4addr_aton(ip_str, ip_2_ip4(&addr));
     }
 
+    // the most a datagram can carry
+    if (len > 65507) {
+        return SOCKET_ERR_INVAL;
+    }
+
     // create pbuf
     cyw43_arch_lwip_begin();
 
-    struct pbuf* p = pbuf_alloc(PBUF_TRANSPORT, len, PBUF_RAM);
+    struct pbuf* p = pbuf_alloc(PBUF_TRANSPORT, (u16_t)len, PBUF_RAM);
     if (p == NULL) {
         cyw43_arch_lwip_end();
         return SOCKET_ERR_NOMEM;
@@ -873,20 +882,28 @@ int socket_receivefrom(socket_handle_t* sock, void* buf, size_t maxlen, char* fr
         }
     }
 
-    // read from buffer
-    size_t read = recv_buf_read(sock, (uint8_t*)buf, maxlen);
+    // under the lwIP lock, so that the callback cannot add a datagram while this one is taken out
+    cyw43_arch_lwip_begin();
+    udp_header_t header;
+    recv_buf_read(sock, (uint8_t*)&header, sizeof(header));
+    size_t read = recv_buf_read(sock, (uint8_t*)buf, header.len < maxlen ? header.len : maxlen);
+    // what the caller had no room for goes, as it does in any recvfrom
+    size_t rest = header.len - read;
+    sock->recv_tail = (sock->recv_tail + rest) % SOCKET_RECV_BUF_SIZE;
+    sock->recv_len -= rest;
+    cyw43_arch_lwip_end();
 
     // return sender info
     if (from_ip != NULL && from_ip_len > 0) {
         ip_addr_t addr;
-        ip4_addr_set_u32(ip_2_ip4(&addr), sock->last_recv_ip);
+        ip4_addr_set_u32(ip_2_ip4(&addr), header.ip);
         const char* addr_str = ip4addr_ntoa(ip_2_ip4(&addr));
         strncpy(from_ip, addr_str, from_ip_len - 1);
         from_ip[from_ip_len - 1] = '\0';
     }
 
     if (from_port != NULL) {
-        *from_port = sock->last_recv_port;
+        *from_port = header.port;
     }
 
     return (int)read;
@@ -987,6 +1004,17 @@ int socket_dns_resolve(const char* hostname, char* ip_out, size_t ip_len) {
 size_t socket_available(socket_handle_t* sock) {
     if (sock == NULL) {
         return 0;
+    }
+    if (sock->type == SOCKET_TYPE_UDP) {
+        // the length of the next datagram, which is what a read would give
+        size_t len = 0;
+        cyw43_arch_lwip_begin();
+        if (sock->recv_len >= sizeof(udp_header_t)) {
+            len = sock->recv_buf[sock->recv_tail]
+                | sock->recv_buf[(sock->recv_tail + 1) % SOCKET_RECV_BUF_SIZE] << 8;
+        }
+        cyw43_arch_lwip_end();
+        return len;
     }
     return sock->recv_len;
 }
