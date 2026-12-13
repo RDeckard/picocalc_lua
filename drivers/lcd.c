@@ -306,6 +306,11 @@ int lcd_get_buffer_mode(void) {
 }
 
 bool lcd_buffer_enable_local(int mode) {
+	// refused before the RAM buffer is freed, which the drawing functions selected now may be using
+	if (mode != LCD_BUFFERMODE_DIRECT && mode != LCD_BUFFERMODE_PSRAM && mode != LCD_BUFFERMODE_RAM) {
+		return false;
+	}
+
 	if (mode != LCD_BUFFERMODE_RAM) {
 		if (framebuffer) {
 			free(framebuffer);
@@ -332,15 +337,15 @@ bool lcd_buffer_enable_local(int mode) {
 	} else if (mode == LCD_BUFFERMODE_RAM) {
 		if (!framebuffer) {
 			framebuffer = malloc(LCD_WIDTH * LCD_HEIGHT);
-			if (framebuffer) {
-				lcd_draw_ptr = &lcd_ram_draw;
-				lcd_fill_ptr = &lcd_ram_fill;
-				lcd_point_ptr = &lcd_ram_point;
-				lcd_clear_ptr = &lcd_ram_clear;
-				framebuffer_mode = mode;
-				lcd_current_height = LCD_HEIGHT;
-				return true;
-			}
+		}
+		if (framebuffer) {
+			lcd_draw_ptr = &lcd_ram_draw;
+			lcd_fill_ptr = &lcd_ram_fill;
+			lcd_point_ptr = &lcd_ram_point;
+			lcd_clear_ptr = &lcd_ram_clear;
+			framebuffer_mode = mode;
+			lcd_current_height = LCD_HEIGHT;
+			return true;
 		}
 	}
 
