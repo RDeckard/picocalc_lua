@@ -22,7 +22,7 @@
 
 extern const char* GIT_DESC;
 
-static int callback_reference = 0;
+static int callback_reference = LUA_NOREF;
 
 // how little of Lua's C stack has ever been left unused, and its size
 static int l_stack_free(lua_State* L) {
@@ -189,43 +189,43 @@ static int l_set_clock(lua_State* L) {
 	return 1;
 }
 
-// https://stackoverflow.com/a/21947358
+void sys_stoptimer(lua_State* L) {
+	// only a timer that was set: cancelling and releasing what was never there upsets both lists
+	if (callback_reference == LUA_NOREF) return;
+	cancel_repeating_timer(&sys_timer);
+	luaL_unref(L, LUA_REGISTRYINDEX, callback_reference);
+	callback_reference = LUA_NOREF;
+}
+
 void sys_timer_execute(lua_State* L) {
-	lua_rawgeti(L, LUA_REGISTRYINDEX, callback_reference); // put ref on stack
-	lua_pushvalue(L, -1); // duplicate stack top
-	luaL_unref(L, LUA_REGISTRYINDEX, callback_reference); // clear old reference
-	callback_reference = 0;
-	if (0 != lua_pcall(L, 0, 0, 0)) { //call from stack (pops)
-		fprintf(stderr, "%s", lua_tostring(L, -1));
-		cancel_repeating_timer(&sys_timer);
+	// the timer was stopped after it last fired
+	if (callback_reference == LUA_NOREF) return;
+
+	// the reference is left as it is during the call, so that the callback can itself set
+	// another timer or stop this one
+	lua_rawgeti(L, LUA_REGISTRYINDEX, callback_reference);
+	if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
+		const char* msg = lua_tostring(L, -1);
+		fprintf(stderr, "%s\n", msg ? msg : "error in timer callback");
+		lua_pop(L, 1);
+		sys_stoptimer(L);
 	}
-	callback_reference = luaL_ref(L, LUA_REGISTRYINDEX); // register new reference from stack
 }
 
 static int l_repeatingtimer(lua_State* L) {
+	int interval = luaL_checkinteger(L, 1);
 	luaL_checktype(L, 2, LUA_TFUNCTION);
 
-	if (callback_reference != 0) {
-		// cleanup previous callback
-		cancel_repeating_timer(&sys_timer);
-		luaL_unref(L, LUA_REGISTRYINDEX, callback_reference);
-		callback_reference = 0;
+	sys_stoptimer(L);
+
+	lua_settop(L, 2);
+	callback_reference = luaL_ref(L, LUA_REGISTRYINDEX);
+	if (!add_repeating_timer_ms(interval, sys_timer_callback, NULL, &sys_timer)) {
+		sys_stoptimer(L);
+		return luaL_error(L, "no timer free");
 	}
 
-	int interval = luaL_checkinteger(L, 1);
-	int callback = luaL_ref(L, LUA_REGISTRYINDEX);
-	if (callback != LUA_REFNIL) {
-		callback_reference = callback;
-		add_repeating_timer_ms(interval, sys_timer_callback, NULL, &sys_timer);
-	}
-	
 	return 0;
-}
-
-void sys_stoptimer(lua_State* L) {
-	cancel_repeating_timer(&sys_timer);
-	luaL_unref(L, LUA_REGISTRYINDEX, callback_reference);
-	callback_reference = 0;
 }
 
 static int l_stoptimer(lua_State* L) {

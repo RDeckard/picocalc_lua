@@ -60,7 +60,7 @@ static void l_print (lua_State *L) {
 }
 
 volatile bool should_interrupt = false;
-bool should_run_timer = false;
+volatile bool should_run_timer = false;
 volatile bool should_screenshot = false;
 
 static void keyboard_interrupt() {
