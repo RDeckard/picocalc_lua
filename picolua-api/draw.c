@@ -214,7 +214,8 @@ static int l_draw_fill_polygon(lua_State* L) {
 	if (!lua_istable(L, 1)) return luaL_error(L, "Expected table for argument #1 (points)");
 	int num_coords = luaL_len(L, 1);
 	if (num_coords % 2 != 0) return luaL_error(L, "Points table must contain an even number of values (x, y pairs)");
-	int n = num_coords / 2;
+	// the number of coordinates, which is what the drawing function counts in
+	int n = num_coords;
 	float *points = (float *) malloc(num_coords * sizeof(float));
 	if (!points) return luaL_error(L, "Memory allocation failed");
 
