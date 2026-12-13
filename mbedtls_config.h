@@ -27,6 +27,8 @@
 // a write across records
 #define MBEDTLS_SSL_OUT_CONTENT_LEN     4096
 #define MBEDTLS_AES_FEWER_TABLES
+// the tables are constants in flash, not built in RAM at the first use
+#define MBEDTLS_AES_ROM_TABLES
 #define MBEDTLS_SHA256_SMALLER
 
 // allow private access for lwIP altcp_tls
