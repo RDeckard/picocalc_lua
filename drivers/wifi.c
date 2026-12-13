@@ -190,8 +190,9 @@ int wifi_connect(const char* ssid, const char* password, wifi_auth_t auth, uint3
         return WIFI_STATUS_FAIL;
     }
 
-    if (ssid == NULL) {
-        return WIFI_STATUS_FAIL;
+    // the chip's driver copies the name into a field of this size without checking its length
+    if (ssid == NULL || strlen(ssid) > 32) {
+        return WIFI_STATUS_NONET;
     }
 
     // map our auth enum to cyw43 auth type
