@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs card/lua/fwnet.lua on a Wi-Fi firmware in picocalc-sim against netserver.py: pings, plain
 # downloads with a slow reader, TLS downloads in full-size records, and connections made to the device.
+# Then it runs card/lua/fwbreak.lua and presses Break in each of its waits.
 #
 #   tools/firmware/net.sh UF2 [TEXT]
 #
@@ -30,20 +31,29 @@ kill -0 "$server" 2>/dev/null || { cat "$work/server.log"; echo "FAIL: the liste
 cp -r "$here/card" "$work/card"
 printf '%s\n' "$base" > "$work/card/fwnet.port"
 [ -n "$2" ] && printf '%s\n' "$2" > "$work/card/fwnet.only"
-printf 'type run /lua/fwnet.lua\\n\nwait %s\nscreenshot fwnet.png\n' "${WAIT_MS:-200000}" > "$work/keys.pcs"
+{
+    printf 'type run /lua/fwnet.lua\\n\nwait %s\nscreenshot fwnet.png\n' "${WAIT_MS:-200000}"
+    printf 'type run /lua/fwbreak.lua\\n\nwait 4000\nkey brk\nwait 3000\nkey brk\nwait 3000\nkey brk\nwait 3000\n'
+} > "$work/keys.pcs"
 
-WIFI=1 FORWARD="127.0.0.1:$((base + 5)):7000" OVERLAY="$work/card" PULL=/fwnet.txt "$here/../sim/run.sh" "$1" "$work/keys.pcs" "$work" || true
+WIFI=1 FORWARD="127.0.0.1:$((base + 5)):7000" OVERLAY="$work/card" PULL="/fwnet.txt /fwbreak.txt" \
+    "$here/../sim/run.sh" "$1" "$work/keys.pcs" "$work" || true
 
 [ -n "$VERBOSE" ] && sed 's/^/server: /' "$work/server.log"
 if [ ! -f "$work/fwnet.txt" ]; then
     echo "FAIL: the script wrote no results (did the shell start and Wi-Fi join?)"
     exit 1
 fi
+touch "$work/fwbreak.txt"
 grep -v '^start ' "$work/fwnet.txt" || true
+grep -v '^start \|^breaks done' "$work/fwbreak.txt" || true
 status=0
-grep -q '^FAIL ' "$work/fwnet.txt" && status=1
+grep -q '^FAIL ' "$work/fwnet.txt" "$work/fwbreak.txt" && status=1
 if ! grep -q '^done' "$work/fwnet.txt"; then
     echo "FAIL $(grep '^start ' "$work/fwnet.txt" | tail -1 | cut -c7-): the device stopped in this case"
+    status=1
+elif ! grep -q '^breaks done' "$work/fwbreak.txt"; then
+    echo "FAIL $(grep '^start ' "$work/fwbreak.txt" | tail -1 | cut -c7-): Break did not end this wait"
     status=1
 fi
 exit $status
