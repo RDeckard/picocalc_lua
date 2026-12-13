@@ -442,9 +442,7 @@ int lcd_load_font(const char* filename) {
 	if (font.font_file) { free(font.font_file); font.font_file = NULL; }
 
 	if (!filename || filename[0] == '\0') {
-		font.glyphs = malloc(sizeof(default_glyphs));
-		if (font.glyphs) memcpy(font.glyphs, default_glyphs, sizeof(default_glyphs));
-		else font.glyphs = (u8*)default_glyphs;
+		font.glyphs = (u8*)default_glyphs;
 		font.glyph_colorbuf = default_colorbuf;
 		font.glyph_count = 256;
 		font.glyph_width = DEFAULT_GLYPH_WIDTH;
