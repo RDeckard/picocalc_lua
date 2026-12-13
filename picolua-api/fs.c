@@ -94,6 +94,11 @@ static int l_fs_readAll(lua_State* L) {
 	return push_read(L, fp, f_size(fp));
 }
 
+static int push_bytes(lua_State* L) {
+	lua_pushlstring(L, lua_touserdata(L, 1), lua_tointeger(L, 2));
+	return 1;
+}
+
 // read until newline
 static int l_fs_readLine(lua_State* L) {
 	FIL* fp = checkfile(L);
@@ -106,14 +111,22 @@ static int l_fs_readLine(lua_State* L) {
 	if (!buffer) {
 		lua_pushnil(L);
 		return 1;
-	} else if (read > 0) {
-		lua_pushlstring(L, buffer, read);
-	} else {
-		lua_pushlstring(L, "", 0);
 	}
-	
+
+	// in a protected call, so that the line's buffer is freed when there is no memory for the string
+	lua_pushcfunction(L, push_bytes);
+	lua_pushlightuserdata(L, buffer);
+	lua_pushinteger(L, read);
+	int status = lua_pcall(L, 2, 1, 0);
 	free(buffer);
+	if (status != LUA_OK) return lua_error(L);
 	return 1;
+}
+
+// a size past what Lua's 32-bit integers hold goes as a float, which is near it and not negative
+static void push_size(lua_State* L, FSIZE_t size) {
+	if (size <= INT32_MAX) lua_pushinteger(L, (lua_Integer)size);
+	else lua_pushnumber(L, (lua_Number)size);
 }
 
 //f_write - Write data to the file
@@ -204,7 +217,7 @@ static int l_fs_list(lua_State* L) {
 		lua_newtable(L);
 		lua_pushstring(L, fp.fname);
 		lua_setfield(L, -2, "name");
-		lua_pushinteger(L, fp.fsize);
+		push_size(L, fp.fsize);
 		lua_setfield(L, -2, "size");
 		lua_pushboolean(L, fp.fattrib & AM_DIR);
 		lua_setfield(L, -2, "isDir");
@@ -225,7 +238,7 @@ static int l_fs_getSize(lua_State* L) {
 	FILINFO info;
 	FRESULT result = f_stat(path, &info);
 	if (result != FR_OK || info.fname[0] == 0) return luaL_error(L, fs_error_strings[result]);
-	lua_pushinteger(L, info.fsize);
+	push_size(L, info.fsize);
 	return 1;
 }
 
@@ -263,7 +276,7 @@ static int l_fs_attribs(lua_State* L) {
 	FRESULT result = f_stat(path, &info);
 	if (result != FR_OK || info.fname[0] == 0) return luaL_error(L, fs_error_strings[result]);
 	lua_newtable(L);
-	lua_pushinteger(L, info.fsize);
+	push_size(L, info.fsize);
 	lua_setfield(L, -2, "size");
 	lua_pushboolean(L, info.fattrib & AM_DIR);
 	lua_setfield(L, -2, "isDir");
