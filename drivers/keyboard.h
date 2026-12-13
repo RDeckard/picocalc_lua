@@ -179,6 +179,9 @@ int keyboard_init();
 input_event_t keyboard_poll(bool peek);
 input_event_t keyboard_wait_ex(bool nomod, bool onlypressed);
 void keyboard_set_key_available_callback(keyboard_callback_t callback);
+// true once Ctrl+Alt+Del was pressed; keyboard_restart then restarts the device and does not return
+bool keyboard_restart_requested(void);
+void keyboard_restart(void);
 void keyboard_set_interrupt_callback(keyboard_callback_t callback);
 void keyboard_set_screenshot_callback(keyboard_callback_t callback);
 void keyboard_set_idle_callback(keyboard_callback_t callback);

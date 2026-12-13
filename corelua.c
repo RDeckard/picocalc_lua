@@ -88,6 +88,7 @@ static void handle_screenshot() {
 }
 
 static void keyboard_idle() {
+	if (keyboard_restart_requested()) keyboard_restart();
 	term_cursor_service();
 	if (should_screenshot) {
 		should_screenshot = false;
@@ -96,6 +97,7 @@ static void keyboard_idle() {
 }
 
 void lua_interrupt(lua_State *L, lua_Debug *ar) {
+	if (keyboard_restart_requested()) keyboard_restart();
 	term_cursor_service();
   if (should_interrupt) {
 		should_interrupt = false;

@@ -111,16 +111,32 @@ static void update_modifiers(unsigned short value) {
 #include "pico/bootrom.h"
 #include "hardware/watchdog.h"
 
+// Ctrl+Alt+Del leaves the restart to the interpreter, which does it between two steps of a
+// program and so not part way through a write to the card. A program stuck where the interpreter
+// gets no turn is restarted from the keyboard's timer once this long has passed.
+#define RESTART_WAIT_MS 1000
+static volatile bool restart_requested = false;
+static absolute_time_t restart_deadline;
+
+bool keyboard_restart_requested(void) {
+	return restart_requested;
+}
+
+void keyboard_restart(void) {
+	watchdog_reboot(0, 0, 0);
+	watchdog_enable(0, 1);
+	while (true) tight_loop_contents();
+}
+
 static bool keyboard_check_special_keys(unsigned char state, unsigned char code) {
 	if (state == KEY_STATE_RELEASED) {
 		if (keyboard_modifiers == (MOD_CONTROL|MOD_ALT)) {
 			if (code == KEY_F1) {
 				printf("rebooting to usb boot\n");
 				reset_usb_boot(0, 0);
-			} else if (code == KEY_DELETE) {
-				printf("rebooting via watchdog\n");
-				watchdog_reboot(0, 0, 0);
-				watchdog_enable(0, 1);
+			} else if (code == KEY_DELETE && !restart_requested) {
+				restart_deadline = make_timeout_time_ms(RESTART_WAIT_MS);
+				restart_requested = true;
 			}
 		} else {
 			if (interrupt_callback && code == KEY_BREAK) {
@@ -136,6 +152,7 @@ static bool keyboard_check_special_keys(unsigned char state, unsigned char code)
 }
 
 static bool on_keyboard_timer(repeating_timer_t *rt) {
+	if (restart_requested && time_reached(restart_deadline)) keyboard_restart();
 	unsigned short value = i2c_kbd_read_key();
 	if (value == 0) return true; // didn't get a i2c read, don't update anything
 	update_modifiers(value);
