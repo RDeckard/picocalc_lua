@@ -70,7 +70,7 @@ term.write()
 
 | File | Purpose |
 |------|---------|
-| `submodules/lua-5.4.8/lbaselib.c:24-37` | Lua print() implementation |
+| `submodules/lua-5.5.1/src/lbaselib.c:25-38` | Lua print() implementation |
 | `picolua-api/term.c:97-102` | term.write() Lua binding |
 | `drivers/term.c:290-384` | stdio_picocalc_out_chars() core output |
 | `sd_files/shell.lua` | Usage examples |
