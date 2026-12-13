@@ -23,16 +23,12 @@ extern psram_spi_inst_t psram_spi;
 // External reference to LCD framebuffer mode (defined in lcd.c)
 extern int framebuffer_mode;
 
-// Get start address based on LCD mode
-// If LCD is using PSRAM buffer mode, reserve space for it
+// The display's PSRAM frame buffer is at the start of the memory. That part is kept out of
+// allocations in every display mode, so that switching to that mode cannot draw over data.
 uint32_t psram_get_start_addr(void) {
-    if (framebuffer_mode == LCD_BUFFERMODE_PSRAM) {
-        return PSRAM_LCD_RESERVE;  // Reserve space for LCD
-    }
-    return 0;  // LCD not using PSRAM, start from beginning
+    return PSRAM_LCD_RESERVE;
 }
 
-// Get available PSRAM based on LCD mode
 uint32_t psram_get_available(void) {
     return PSRAM_TOTAL_SIZE - psram_get_start_addr();
 }
@@ -86,7 +82,6 @@ static int find_alloc_by_name(const char* name) {
 
 // Simple first-fit allocator
 // Returns address or PSRAM_ALLOC_FAILED on failure
-// Note: 0 is a valid address when LCD is not using PSRAM mode
 #define PSRAM_ALLOC_FAILED UINT32_MAX
 
 uint32_t psram_c_alloc(uint32_t size) {
@@ -669,7 +664,6 @@ int luaopen_psram(lua_State *L) {
     lua_pushintegerconstant(L, "LCD_RESERVE_SIZE", PSRAM_LCD_RESERVE);
     lua_pushintegerconstant(L, "MAX_ALLOCATIONS", PSRAM_MAX_ALLOCS);
     lua_pushintegerconstant(L, "NAME_MAX_LEN", PSRAM_NAME_MAX_LEN);
-    // Note: available/reserved are dynamic based on LCD mode - use stats() to get current values
 
     // Version
     lua_pushstring(L, "1.1");

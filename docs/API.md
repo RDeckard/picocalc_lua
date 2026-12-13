@@ -1538,7 +1538,7 @@ Encode a table of parameters for form submission
 
 The PSRAM module provides access to 8MB of external PSRAM for storing large data buffers that won't fit in the Lua heap. Buffers are identified by numeric handles (addresses) and can optionally be given string names for easier lookup. On boards with QSPI PSRAM (e.g., Pimoroni Pico Plus 2W), access is memory-mapped and fast. On SPI-based boards, access goes through SPI transfers.
 
-If the LCD framebuffer is in PSRAM mode (`draw.enableBuffer(1)`), approximately 200KB is reserved for it and unavailable for allocations.
+The first 204800 bytes are reserved for the LCD framebuffer's PSRAM mode (`draw.enableBuffer(1)`) and are unavailable for allocations in every display mode, so that data allocated before that mode is selected is not drawn over.
 
 ## `alloc(size, [name])`
 Allocate a PSRAM buffer
@@ -1666,7 +1666,7 @@ Get PSRAM usage statistics
    * `free : number` - Bytes available minus used
    * `allocations : number` - Number of active allocations
    * `maxAllocations : number` - Maximum number of allocations (32)
-   * `reserved : number` - Bytes reserved for LCD framebuffer (0 if LCD not using PSRAM)
+   * `reserved : number` - Bytes reserved for LCD framebuffer (204800)
    * `lcdUsingPsram : boolean` - Whether the LCD framebuffer is in PSRAM mode
    * `qspi : boolean` - Whether the board uses fast QSPI PSRAM (vs SPI)
 
@@ -1689,7 +1689,7 @@ Free all PSRAM allocations
 ## Constants
 
 * `TOTAL_SIZE` - Total PSRAM size in bytes (8388608)
-* `LCD_RESERVE_SIZE` - Bytes reserved for LCD framebuffer when in PSRAM mode (204800)
+* `LCD_RESERVE_SIZE` - Bytes reserved for the LCD framebuffer's PSRAM mode (204800)
 * `MAX_ALLOCATIONS` - Maximum number of simultaneous allocations (32)
 * `NAME_MAX_LEN` - Maximum length of allocation names (31)
 * `_VERSION` - Module version string
