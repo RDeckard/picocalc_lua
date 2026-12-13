@@ -614,11 +614,25 @@ function http.request(url, options)
   -- build and send request
   local request = build_request(method, host, port, path, headers, body)
   dbg(string.format("sending request (%d bytes)...", #request))
-  local sent, send_err = sock:send(request)
-  if not sent or sent < #request then
+  -- send takes only what the connection has room for, under 3 KB at a time, so a longer
+  -- request goes out in parts as the other end acknowledges the earlier ones
+  local sent, send_err, deadline = 0, nil, os.clock() + timeout
+  while sent < #request do
+    local count, err = sock:send(sent == 0 and request or request:sub(sent + 1))
+    if count then
+      sent = sent + count
+    elseif err ~= "would block" then
+      send_err = err
+      break
+    elseif os.clock() > deadline then
+      send_err = "timeout"
+      break
+    end
+  end
+  if send_err then
     sock:close()
     close_debug_file()
-    return nil, "send failed: " .. (send_err or "incomplete")
+    return nil, "send failed: " .. send_err
   end
   dbg(string.format("sent %d bytes, memfree: %d", sent, sys.freeMemory()))
 
