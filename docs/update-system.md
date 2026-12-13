@@ -148,7 +148,7 @@ Available:
   2. Firmware for pico2_w (picolua-pico2w-v0.2.0.uf2)
 
 Update SD card files? [Y/n]: y
-Download firmware update? [y/N]: y
+Download firmware update? [Y/n]: y
 
 Backing up to /backup/backup-v0.1.0.tar...
   shell.lua

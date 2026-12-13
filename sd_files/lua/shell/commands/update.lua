@@ -425,10 +425,16 @@ local function do_update(args, sh)
   end
 
   if fw_offered then
-    ans = term.read(fw_waiting and "Download firmware again? [y/N]: "
-      or "Download firmware update? [y/N]: ")
-    ans = ans and ans:lower() or "n"
-    if ans == "y" then do_fw = true end
+    if fw_waiting then
+      -- the file is on the card already, so fetching it once more is not the default
+      ans = term.read("Download firmware again? [y/N]: ")
+      ans = ans and ans:lower() or "n"
+      if ans == "y" then do_fw = true end
+    else
+      ans = term.read("Download firmware update? [Y/n]: ")
+      ans = ans and ans:lower() or "y"
+      if ans == "" or ans == "y" then do_fw = true end
+    end
   end
 
   if not do_sd and not do_fw then
