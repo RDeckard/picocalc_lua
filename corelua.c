@@ -251,7 +251,7 @@ void lua_main() {
 	lua_sethook(L, lua_interrupt, LUA_MASKCOUNT, INTERRUPT_COUNT);
 	luaL_openselectedlibs(L, ~LUA_IOLIBK, 0);
 	wrap_debug_hooks(L);
-	panic_reserve = malloc(1024);
+	panic_reserve = malloc(512);
 	lua_atpanic(L, panic_wait);
 	lua_getglobal(L, "os");
 	lua_pushcfunction(L, l_exit);
