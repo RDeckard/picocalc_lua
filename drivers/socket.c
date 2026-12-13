@@ -4,6 +4,7 @@
  */
 #include "socket.h"
 #include "wifi.h"
+#include "interrupt.h"
 
 #include "pico/stdlib.h"
 #include "pico/cyw43_arch.h"
@@ -515,13 +516,16 @@ int socket_connect(socket_handle_t* sock, const char* host, uint16_t port, uint3
         cyw43_arch_poll();
         sleep_ms(1);
 
-        if (to_ms_since_boot(get_absolute_time()) - start > effective_timeout) {
-            // timeout - abort connection attempt
+        bool timed_out = to_ms_since_boot(get_absolute_time()) - start > effective_timeout;
+        if (timed_out || should_interrupt) {
+            // abort connection attempt
             cyw43_arch_lwip_begin();
-            tcp_abort(sock->pcb.tcp);
-            sock->pcb.tcp = NULL;
+            if (sock->pcb.tcp != NULL) {
+                tcp_abort(sock->pcb.tcp);
+                sock->pcb.tcp = NULL;
+            }
             cyw43_arch_lwip_end();
-            return SOCKET_ERR_TIMEOUT;
+            return timed_out ? SOCKET_ERR_TIMEOUT : SOCKET_ERR_INTERRUPTED;
         }
     }
 
@@ -614,6 +618,10 @@ int socket_receive(socket_handle_t* sock, void* buf, size_t maxlen, uint32_t tim
 
         cyw43_arch_poll();
         sleep_ms(1);
+
+        if (should_interrupt) {
+            return SOCKET_ERR_INTERRUPTED;
+        }
 
         if (effective_timeout > 0) {
             if (to_ms_since_boot(get_absolute_time()) - start > effective_timeout) {
@@ -750,6 +758,10 @@ socket_handle_t* socket_accept(socket_handle_t* sock, uint32_t timeout_ms) {
         cyw43_arch_poll();
         sleep_ms(1);
 
+        if (should_interrupt) {
+            return NULL;
+        }
+
         if (effective_timeout > 0) {
             if (to_ms_since_boot(get_absolute_time()) - start > effective_timeout) {
                 return NULL;
@@ -850,6 +862,10 @@ int socket_receivefrom(socket_handle_t* sock, void* buf, size_t maxlen, char* fr
         cyw43_arch_poll();
         sleep_ms(1);
 
+        if (should_interrupt) {
+            return SOCKET_ERR_INTERRUPTED;
+        }
+
         if (effective_timeout > 0) {
             if (to_ms_since_boot(get_absolute_time()) - start > effective_timeout) {
                 return SOCKET_ERR_TIMEOUT;
@@ -945,6 +961,10 @@ int socket_dns_resolve(const char* hostname, char* ip_out, size_t ip_len) {
             cyw43_arch_poll();
             sleep_ms(10);
 
+            if (should_interrupt) {
+                return SOCKET_ERR_INTERRUPTED;
+            }
+
             // 10 second timeout
             if (to_ms_since_boot(get_absolute_time()) - start > 10000) {
                 return SOCKET_ERR_TIMEOUT;
@@ -985,6 +1005,7 @@ const char* socket_strerror(int err) {
         case SOCKET_ERR_ABORTED:  return "connection aborted";
         case SOCKET_ERR_RST:      return "connection reset";
         case SOCKET_ERR_WOULDBLOCK: return "would block";
+        case SOCKET_ERR_INTERRUPTED: return "interrupted";
         default:                  return "unknown error";
     }
 }
@@ -1146,14 +1167,14 @@ int socket_ping(const char* host, uint32_t timeout_ms, ping_result_t* result) {
         cyw43_arch_poll();
         sleep_ms(1);
 
-        if (to_ms_since_boot(get_absolute_time()) - state.start_time > effective_timeout) {
-            // timeout
+        bool timed_out = to_ms_since_boot(get_absolute_time()) - state.start_time > effective_timeout;
+        if (timed_out || should_interrupt) {
             cyw43_arch_lwip_begin();
             raw_remove(pcb);
             cyw43_arch_lwip_end();
 
             result->success = false;
-            return SOCKET_ERR_TIMEOUT;
+            return timed_out ? SOCKET_ERR_TIMEOUT : SOCKET_ERR_INTERRUPTED;
         }
     }
 

@@ -5,6 +5,7 @@
 #include "tls.h"
 #include "wifi.h"
 #include "socket.h"
+#include "interrupt.h"
 
 #include "pico/stdlib.h"
 #include "pico/cyw43_arch.h"
@@ -294,12 +295,15 @@ int tls_socket_connect(tls_socket_t* sock, const char* host, uint16_t port, uint
         cyw43_arch_poll();
         sleep_ms(1);
 
-        if (to_ms_since_boot(get_absolute_time()) - start > effective_timeout) {
+        bool timed_out = to_ms_since_boot(get_absolute_time()) - start > effective_timeout;
+        if (timed_out || should_interrupt) {
             cyw43_arch_lwip_begin();
-            altcp_abort(sock->pcb);
-            sock->pcb = NULL;
+            if (sock->pcb != NULL) {
+                altcp_abort(sock->pcb);
+                sock->pcb = NULL;
+            }
             cyw43_arch_lwip_end();
-            return TLS_ERR_TIMEOUT;
+            return timed_out ? TLS_ERR_TIMEOUT : TLS_ERR_INTERRUPTED;
         }
     }
 
@@ -375,6 +379,10 @@ int tls_socket_receive(tls_socket_t* sock, void* buf, size_t maxlen, uint32_t ti
         cyw43_arch_poll();
         sleep_ms(1);
 
+        if (should_interrupt) {
+            return TLS_ERR_INTERRUPTED;
+        }
+
         if (effective_timeout > 0) {
             if (to_ms_since_boot(get_absolute_time()) - start > effective_timeout) {
                 return TLS_ERR_TIMEOUT;
@@ -425,6 +433,7 @@ const char* tls_strerror(int err) {
         case TLS_ERR_NOTCONN:   return "not connected";
         case TLS_ERR_DNS:       return "DNS resolution failed";
         case TLS_ERR_WOULDBLOCK: return "would block";
+        case TLS_ERR_INTERRUPTED: return "interrupted";
         default:                return "unknown error";
     }
 }

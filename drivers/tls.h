@@ -19,6 +19,7 @@
 #define TLS_ERR_NOTCONN     -7
 #define TLS_ERR_DNS         -8
 #define TLS_ERR_WOULDBLOCK  -11
+#define TLS_ERR_INTERRUPTED -12
 
 // must hold a whole TCP window: received bytes are only acknowledged once
 // read, so the window is what stops the peer when the reader lags

@@ -25,6 +25,7 @@
 #define SOCKET_ERR_ABORTED  -9
 #define SOCKET_ERR_RST      -10
 #define SOCKET_ERR_WOULDBLOCK -11
+#define SOCKET_ERR_INTERRUPTED -12
 
 // receive buffer size
 #define SOCKET_RECV_BUF_SIZE  8192

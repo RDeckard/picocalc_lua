@@ -3,6 +3,7 @@
  * wraps the cyw43 driver for Pico W boards
  */
 #include "wifi.h"
+#include "interrupt.h"
 
 #include "pico/stdlib.h"
 #include "pico/cyw43_arch.h"
@@ -15,6 +16,8 @@ static bool wifi_initialized = false;
 static wifi_scan_result_t* scan_results = NULL;
 static int scan_count = 0;
 static volatile bool scan_in_progress = false;
+// the chip goes on reporting networks after a scan's wait was ended early, and those are dropped
+static volatile bool scan_abandoned = false;
 static char connected_ssid[33] = {0};
 
 // max number of scan results to store
@@ -24,7 +27,7 @@ static char connected_ssid[33] = {0};
 static int wifi_scan_callback(void *env, const cyw43_ev_scan_result_t *result) {
     (void)env;
 
-    if (result == NULL) {
+    if (result == NULL || scan_abandoned) {
         return 0;
     }
 
@@ -138,6 +141,7 @@ int wifi_scan_start(void) {
     wifi_scan_free();
 
     scan_in_progress = true;
+    scan_abandoned = false;
 
     // start scan
     cyw43_wifi_scan_options_t scan_options = {0};
@@ -147,14 +151,19 @@ int wifi_scan_start(void) {
         return err;
     }
 
-    // block until scan completes 
+    // block until the scan completes, Break is pressed, or far longer than a scan takes has passed
+    absolute_time_t deadline = make_timeout_time_ms(20000);
     while (cyw43_wifi_scan_active(&cyw43_state)) {
         cyw43_arch_poll();
         sleep_ms(10);
+        if (should_interrupt || time_reached(deadline)) {
+            scan_abandoned = true;
+            break;
+        }
     }
 
     scan_in_progress = false;
-    return 0;
+    return scan_abandoned ? -1 : 0;
 }
 
 int wifi_scan_get_count(void) {
@@ -205,13 +214,11 @@ int wifi_connect(const char* ssid, const char* password, wifi_auth_t auth, uint3
     // handle null/empty password for open networks
     const char* pw = (password != NULL) ? password : "";
 
-    // use timeout if specified, otherwise blocking
-    int result;
-    if (timeout_ms > 0) {
-        result = cyw43_arch_wifi_connect_timeout_ms(ssid, pw, cyw_auth, timeout_ms);
-    } else {
-        result = cyw43_arch_wifi_connect_blocking(ssid, pw, cyw_auth);
+    // never without a limit: a network that does not answer would hold the device until reset
+    if (timeout_ms == 0) {
+        timeout_ms = 30000;
     }
+    int result = cyw43_arch_wifi_connect_timeout_ms(ssid, pw, cyw_auth, timeout_ms);
 
     // the SDK can return spurious errors (like ERR_WOULDBLOCK/-7) even when
     // connection is in progress or failing, so we need to wait for it

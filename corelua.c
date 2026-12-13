@@ -2,6 +2,7 @@
 #include <string.h>
 #include <stdlib.h>
 
+#include "interrupt.h"
 #include "drivers/lcd.h"
 #include "drivers/draw.h"
 #include "drivers/keyboard.h"
@@ -58,7 +59,7 @@ static void l_print (lua_State *L) {
 	}
 }
 
-bool should_interrupt = false;
+volatile bool should_interrupt = false;
 bool should_run_timer = false;
 volatile bool should_screenshot = false;
 
