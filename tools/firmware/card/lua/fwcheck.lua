@@ -124,6 +124,158 @@ case("filled polygon with a point far off the screen", function()
   draw.polygonFill({0, -1000000000, 100, 0, 50, 50}, 0)
 end)
 
+-- Runs body with drawing going to the PSRAM frame buffer and returns a function that gives the
+-- colour of a pixel body left there, read from a screenshot, and a function to call when done.
+local PICTURE = "/fwcheck.bmp"
+local function drawn(body)
+  assert(draw.enableBuffer(1), "no PSRAM frame buffer")
+  draw.clear()
+  body()
+  -- these return once the other core has taken them, which it does after finishing body's drawing
+  drawing_alive()
+  local ok, err = draw.screenshot(PICTURE)
+  draw.enableBuffer(0)
+  assert(ok, err)
+  local f = fs.open(PICTURE, "r")
+  return function(x, y)
+    -- 16 bits a pixel after a 66 byte header, bottom row first
+    f:seek("set", 66 + ((319 - y) * 320 + x) * 2)
+    local low, high = f:read(2):byte(1, 2)
+    return low | high << 8
+  end, function()
+    f:close()
+    fs.delete(PICTURE)
+  end
+end
+
+local RED, GREEN, BLUE, WHITE = 0xF800, 0x07E0, 0x001F, 0xFFFF
+
+case("shaded triangle", function()
+  local pixel, done = drawn(function()
+    draw.triangle(RED, 160, 40, GREEN, 60, 240, BLUE, 260, 240)
+  end)
+  local middle, outside = pixel(160, 170), pixel(20, 20)
+  local top, left, right = pixel(160, 44), pixel(66, 238), pixel(254, 238)
+  done()
+  local note = string.format("middle %04x, outside %04x, by the corners %04x %04x %04x", middle, outside, top, left, right)
+  assert(middle ~= 0 and outside == 0, note)
+  assert(top >> 11 > 24 and left >> 5 & 63 > 48 and right & 31 > 24, note)
+  return note
+end)
+
+case("shaded triangle with corners off the screen", function()
+  local pixel, done = drawn(function()
+    draw.triangle(WHITE, -200, -100, WHITE, 900, 160, WHITE, -200, 700)
+  end)
+  local inside = pixel(10, 160)
+  done()
+  assert(inside == WHITE, string.format("%04x at the left edge", inside))
+end)
+
+case("filled polygon uses all of its points", function()
+  local pixel, done = drawn(function()
+    draw.polygonFill({100, 100, 220, 100, 220, 220, 100, 220}, WHITE)
+  end)
+  local got = {pixel(160, 160), pixel(210, 110), pixel(110, 210), pixel(90, 160)}
+  done()
+  local note = string.format("%04x %04x %04x inside, %04x outside", got[1], got[2], got[3], got[4])
+  assert(got[1] == WHITE and got[2] == WHITE and got[3] == WHITE and got[4] == 0, note)
+end)
+
+case("text with a zero byte in it", function()
+  for _ = 1, 20 do draw.text(0, 300, "ab\0cd" .. ("x"):rep(40), 0, 0) end
+end)
+
+case("unknown buffer mode", function()
+  assert(draw.enableBuffer(2), "no RAM frame buffer")
+  local refused = draw.enableBuffer(3) == false
+  local mode = draw.getBufferMode()
+  -- with the buffer freed and its mode still selected, this wrote from address 0
+  draw.clear()
+  local again = draw.enableBuffer(2)
+  draw.enableBuffer(0)
+  assert(refused and mode == 2 and again, string.format("refused %s, mode then %s, selected again %s", refused, mode, again))
+end)
+
+case("sprite pixels outside the sheet", function()
+  local sheet = draw.newSprites(4, 4, 2)
+  local w, h, count = sheet:getSize()
+  assert(w == 4 and h == 4 and count == 2, string.format("made %dx%d with %d sprites", w, h, count))
+  sheet:setPixel(-1, -1, 0x1234, 0)
+  sheet:setPixel(5, 6, 0x4321, 3)
+  local a, b = sheet:getPixel(3, 3, 0), sheet:getPixel(1, 2, 1)
+  assert(a == 0x1234 and b == 0x4321, string.format("%04x %04x", a, b))
+  -- drawn flipped at each edge, where the old clipping read past the sheet
+  for flip = 0, 3 do
+    sheet:blit(318, 318, 1, flip)
+    sheet:blit(-2, -2, 1, flip)
+  end
+end)
+
+case("sprite sheet sizes out of range", function()
+  for _, size in ipairs({{0, 4, 1}, {4, -1, 1}, {4, 4, 0}, {4, 4, 256}, {40000, 4, 1}, {30000, 30000, 255}}) do
+    local ok, err = pcall(draw.newSprites, size[1], size[2], size[3])
+    assert(not ok, string.format("%d x %d x %d was accepted", size[1], size[2], size[3]))
+  end
+end)
+
+local function file_of(path, bytes)
+  local f = fs.open(path, "w")
+  f:write(bytes)
+  f:close()
+end
+
+-- a 24 bit picture of the width and height given, whose pixel x, y is the colour x * 8, y * 8, 255
+local function bmp(width, height)
+  local row_fill = ("\0"):rep((4 - width * 3 % 4) % 4)
+  local rows = {}
+  for y = height - 1, 0, -1 do
+    local row = {}
+    for x = 0, width - 1 do row[#row + 1] = string.char(255, y * 8, x * 8) end
+    rows[#rows + 1] = table.concat(row) .. row_fill
+  end
+  local pixels = table.concat(rows)
+  return "BM" .. string.pack("<I4I2I2I4", 54 + #pixels, 0, 0, 54)
+    .. string.pack("<I4i4i4I2I2I4I4i4i4I4I4", 40, width, height, 1, 24, 0, #pixels, 0, 0, 0, 0) .. pixels
+end
+
+case("24 bit pictures as sprites", function()
+  local path = "/fwcheck-sprites.bmp"
+  for _, width in ipairs({4, 5, 6, 7, 8}) do
+    file_of(path, bmp(width, 3))
+    local sheet = draw.loadBMPSprites(path)
+    for y = 0, 2 do
+      for x = 0, width - 1 do
+        local want = colors.fromRGB(x * 8, y * 8, 255)
+        local got = sheet:getPixel(x, y)
+        assert(got == want, string.format("width %d: pixel %d,%d is %04x, not %04x", width, x, y, got, want))
+      end
+    end
+  end
+  fs.delete(path)
+end)
+
+case("sprite and font files that are not what they say", function()
+  local path = "/fwcheck-bad.bin"
+  -- a sprite file's width, height, count and mask, with no pixels after them
+  file_of(path, string.pack("<i2i2B", 100, 100, 9) .. string.pack("<I2", 0))
+  assert(not pcall(draw.loadSprites, path), "a sprite file with no pixels loaded")
+  file_of(path, string.pack("<i2i2B", -3, 100, 9) .. string.pack("<I2", 0))
+  assert(not pcall(draw.loadSprites, path), "a sprite file with a width below zero loaded")
+  file_of(path, bmp(4, 3):sub(1, 22) .. string.pack("<i4", -3) .. bmp(4, 3):sub(27))
+  assert(not pcall(draw.loadBMPSprites, path), "a picture with a height below zero loaded")
+  -- a font's length, glyph count, first code, width, height and bytes in a glyph
+  local font = term.getFont()
+  for _, header in ipairs({{255, 0, 0, 8, 8}, {255, 0, 6, 0, 8}, {255, 0, 6, 8, 3}, {255, 0, 6, 8, 8}}) do
+    file_of(path, string.pack("<I2BBBBB", 7, table.unpack(header)) .. ("\255"):rep(100))
+    local loaded = term.loadFont(path)
+    print("still drawing text")
+    assert(not loaded, "a font file with the header " .. table.concat(header, " ") .. " loaded")
+  end
+  term.loadFont(font)
+  fs.delete(path)
+end)
+
 case("wave table stepped back and forth on one wave", function()
   for _, mode in ipairs { sound.tableModes.pingPong, sound.tableModes.loop, sound.tableModes.oneShot } do
     for _, rate in ipairs { 500, -500 } do
