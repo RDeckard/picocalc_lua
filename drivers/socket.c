@@ -883,22 +883,26 @@ void socket_settimeout(socket_handle_t* sock, uint32_t timeout_ms) {
     sock->timeout_ms = timeout_ms;
 }
 
-// dns resolution callback state
-typedef struct {
+// One lookup runs at a time, and its state is not on the stack because lwIP can still call back
+// after the wait for it was given up; the serial tells such a late reply from the current one.
+static struct {
     volatile bool done;
     volatile bool success;
     ip_addr_t resolved_addr;
-} dns_callback_state_t;
+    uintptr_t serial;
+} dns_state;
 
 static void dns_callback(const char* name, const ip_addr_t* ipaddr, void* arg) {
-    dns_callback_state_t* state = (dns_callback_state_t*)arg;
-    if (ipaddr != NULL) {
-        state->resolved_addr = *ipaddr;
-        state->success = true;
-    } else {
-        state->success = false;
+    if ((uintptr_t)arg != dns_state.serial) {
+        return;
     }
-    state->done = true;
+    if (ipaddr != NULL) {
+        dns_state.resolved_addr = *ipaddr;
+        dns_state.success = true;
+    } else {
+        dns_state.success = false;
+    }
+    dns_state.done = true;
 }
 
 int socket_dns_resolve(const char* hostname, char* ip_out, size_t ip_len) {
@@ -918,16 +922,14 @@ int socket_dns_resolve(const char* hostname, char* ip_out, size_t ip_len) {
         return SOCKET_OK;
     }
 
-    dns_callback_state_t state = {
-        .done = false,
-        .success = false
-    };
-
     ip_addr_t cached_addr;
     err_t err;
 
     cyw43_arch_lwip_begin();
-    err = dns_gethostbyname(hostname, &cached_addr, dns_callback, &state);
+    dns_state.serial++;
+    dns_state.done = false;
+    dns_state.success = false;
+    err = dns_gethostbyname(hostname, &cached_addr, dns_callback, (void*)dns_state.serial);
     cyw43_arch_lwip_end();
 
     if (err == ERR_OK) {
@@ -939,7 +941,7 @@ int socket_dns_resolve(const char* hostname, char* ip_out, size_t ip_len) {
     } else if (err == ERR_INPROGRESS) {
         // wait for callback with timeout
         uint32_t start = to_ms_since_boot(get_absolute_time());
-        while (!state.done) {
+        while (!dns_state.done) {
             cyw43_arch_poll();
             sleep_ms(10);
 
@@ -949,8 +951,8 @@ int socket_dns_resolve(const char* hostname, char* ip_out, size_t ip_len) {
             }
         }
 
-        if (state.success) {
-            const char* addr_str = ip4addr_ntoa(ip_2_ip4(&state.resolved_addr));
+        if (dns_state.success) {
+            const char* addr_str = ip4addr_ntoa(ip_2_ip4(&dns_state.resolved_addr));
             strncpy(ip_out, addr_str, ip_len - 1);
             ip_out[ip_len - 1] = '\0';
             return SOCKET_OK;
