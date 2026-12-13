@@ -5,6 +5,8 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 - [`sys` - System functions](#sys---system-functions)
 	- [`board`](#board)
 	- [`hasWifi`](#haswifi)
+	- [`version`](#version)
+	- [`luaVersion`](#luaversion)
 	- [`freeMemory()`](#freememory)
 	- [`stackFree()`](#stackfree)
 	- [`totalMemory()`](#totalmemory)
@@ -194,6 +196,16 @@ The Pico board type as a string (e.g., `"pico"`, `"pico2"`, `"pico2_w"`, `"pimor
 Whether the board has Wi-Fi support
 
 **Type:** `boolean`
+
+## `version`
+The firmware's version (e.g., `"v0.8.0"`), or `"unknown"` for a build made outside a git checkout
+
+**Type:** `string`
+
+## `luaVersion`
+The Lua release the firmware was built with, including the release number that `_VERSION` leaves out (e.g., `"Lua 5.5.1"`). Not present in firmware up to v0.8.0.
+
+**Type:** `string`
 
 ## `freeMemory()`
 Returns the amount of unused memory

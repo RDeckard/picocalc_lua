@@ -1551,7 +1551,8 @@ local function main()
 
   -- welcome message
   term.write("\n")
-  term.write(c.green .. "PicoCalc Lua Shell" .. c.white .. " -- " .. c.blue .. _VERSION .. c.white .. "\n")
+  -- _VERSION leaves the release number out, and firmware up to v0.8.0 has nothing else to offer
+  term.write(c.green .. "PicoCalc Lua Shell" .. c.white .. " -- " .. c.blue .. (sys.luaVersion or _VERSION) .. c.white .. "\n")
   term.write("Firmware " .. c.blue .. (sys.version or "unknown") .. c.white .. "\n")
   term.write("Type '" .. c.cyan .. "help" .. c.white .. "' for commands\n")
   collectgarbage()

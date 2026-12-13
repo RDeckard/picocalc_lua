@@ -266,6 +266,9 @@ int luaopen_sys(lua_State *L) {
 	lua_pushstring(L, GIT_DESC);
 	lua_setfield(L, -2, "version");
 
+	lua_pushstring(L, LUA_RELEASE);
+	lua_setfield(L, -2, "luaVersion");
+
 #ifdef PICOCALC_HAS_WIFI
 	lua_pushboolean(L, 1);
 #else
