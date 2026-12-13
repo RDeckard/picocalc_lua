@@ -446,35 +446,43 @@ int lcd_load_font(const char* filename) {
 		if (font.glyphs) memcpy(font.glyphs, default_glyphs, sizeof(default_glyphs));
 		else font.glyphs = (u8*)default_glyphs;
 		font.glyph_colorbuf = default_colorbuf;
-		font.glyph_count = 255;
+		font.glyph_count = 256;
 		font.glyph_width = DEFAULT_GLYPH_WIDTH;
 		font.glyph_height = DEFAULT_GLYPH_HEIGHT;
 		font.firstcode = 0;
 	} else {
 		FRESULT res;
 		FIL fp;
-		uint8_t bytesize;
+		// the file's length in two bytes, then the glyph count, first code, glyph width, glyph
+		// height and bytes in a glyph
+		uint8_t header[7];
+		UINT got = 0;
 		res = f_open(&fp, filename, FA_READ);
 		if (res != FR_OK) { lcd_load_font(NULL); return res; }
-		res = f_lseek(&fp, 2); // skip length
-		if (res != FR_OK) { lcd_load_font(NULL); return res; }
-		res = f_read(&fp, &font.glyph_count, 1, NULL);
-		if (res != FR_OK) { lcd_load_font(NULL); return res; }
-		res = f_read(&fp, &font.firstcode, 1, NULL);
-		if (res != FR_OK) { lcd_load_font(NULL); return res; }
-		res = f_read(&fp, &font.glyph_width, 1, NULL);
-		if (res != FR_OK) { lcd_load_font(NULL); return res; }
-		res = f_read(&fp, &font.glyph_height, 1, NULL);
-		if (res != FR_OK) { lcd_load_font(NULL); return res; }
-		res = f_read(&fp, &bytesize, 1, NULL);
-		if (res != FR_OK) { lcd_load_font(NULL); return res; }
-		font.glyphs = malloc(font.glyph_count * bytesize * sizeof(u8));
-		font.glyph_colorbuf = malloc(font.glyph_height * font.glyph_width * sizeof(u16));
+		res = f_read(&fp, header, sizeof(header), &got);
+		if (res != FR_OK) { f_close(&fp); lcd_load_font(NULL); return res; }
+
+		uint8_t count = header[2], width = header[4], height = header[5], bytesize = header[6];
+		// with other values the terminal would divide by zero or draw from past the glyphs
+		if (got != sizeof(header) || count == 0 || width == 0 || height == 0
+				|| bytesize != (width / 8 + (width % 8 != 0)) * height) {
+			f_close(&fp);
+			lcd_load_font(NULL);
+			return FR_INVALID_OBJECT;
+		}
+
+		font.glyphs = malloc(count * bytesize);
+		font.glyph_colorbuf = malloc(height * width * sizeof(u16));
 		if (!font.glyphs || !font.glyph_colorbuf) { f_close(&fp); lcd_load_font(NULL); return FR_NOT_ENOUGH_CORE; }
-		res = f_read(&fp, font.glyphs, font.glyph_count * bytesize, NULL);
+		res = f_read(&fp, font.glyphs, count * bytesize, &got);
 		f_close(&fp);
 		if (res != FR_OK) { lcd_load_font(NULL); return res; }
+		if (got != (UINT)count * bytesize) { lcd_load_font(NULL); return FR_INVALID_OBJECT; }
 
+		font.glyph_count = count;
+		font.firstcode = header[3];
+		font.glyph_width = width;
+		font.glyph_height = height;
 		font.font_file = strdup(filename);
 	}
 
@@ -485,8 +493,10 @@ int lcd_load_font(const char* filename) {
 }
 
 void lcd_draw_char_local(int x, int y, u16 fg, u16 bg, char c) {
-	if (c > font.glyph_count + font.firstcode) c = 0;
-	int offset = ((u8)(c - font.firstcode)) * font.bytewidth * font.glyph_height;
+	// a character the font has no glyph for is drawn as the font's first
+	int index = (u8)c - (u8)font.firstcode;
+	if (index < 0 || index >= font.glyph_count) index = 0;
+	int offset = index * font.bytewidth * font.glyph_height;
 	for (int j = 0; j < font.glyph_height; j++) {
 		for (int i = 0; i < font.glyph_width; i++) {
 			int mask = (1 << (7 - i%8));

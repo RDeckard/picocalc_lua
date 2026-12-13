@@ -46,7 +46,7 @@ int lcd_get_buffer_mode(void);
 
 typedef struct {
 	u8* glyphs;
-	uint8_t glyph_count;
+	uint16_t glyph_count;
 	uint8_t glyph_width;
 	uint8_t glyph_height;
 	uint8_t bytewidth;
