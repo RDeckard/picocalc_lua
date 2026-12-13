@@ -1111,11 +1111,14 @@ Instrument objects have the following attributes which can be read and set:
 ## `init([country])`
 Initialize the Wi-Fi hardware. Must be called before any other Wi-Fi functions.
 
+The first call takes the network's memory, about 84 KB of which 64 KB must be in one piece, and keeps it until the device restarts. A session that never calls this has that memory for programs. After a lot of use there may be no piece that large left, and the call then fails; connecting at startup avoids that.
+
 **Parameters**
 1. `country : string` - Optional 2-letter country code (e.g., "US", "GB", "DE").
 
 **Returns**
 1. `boolean` - Whether initialization was successful
+2. `string` - The reason, when it failed for want of memory
 
 ## `isInitialized()`
 Check if Wi-Fi has been initialized

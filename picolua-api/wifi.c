@@ -12,11 +12,22 @@
 #include "../drivers/wifi.h"
 #include "modules.h"
 
-// wifi.init([country]) -> boolean
+// wifi.init([country]) -> boolean, err
 // country is two letter string (e.g., "US", "GB").
 static int l_wifi_init(lua_State* L) {
     const char* country = luaL_optstring(L, 1, NULL);
     bool result;
+
+    if (!wifi_is_initialized()) {
+        // the network's memory is taken now, in two large pieces, which a full collection
+        // makes likelier to be there
+        lua_gc(L, LUA_GCCOLLECT);
+        if (!wifi_reserve_memory()) {
+            lua_pushboolean(L, false);
+            lua_pushliteral(L, "not enough memory in one piece for the network");
+            return 2;
+        }
+    }
 
     if (country != NULL && strlen(country) >= 2) {
         result = wifi_init_with_country(country);

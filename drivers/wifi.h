@@ -36,6 +36,8 @@ typedef struct {
 } wifi_scan_result_t;
 
 // init and shutdown
+// takes the network's memory from the C heap if it has not been taken; false when there is not enough
+bool wifi_reserve_memory(void);
 bool wifi_init(void);
 bool wifi_init_with_country(const char* country);
 void wifi_deinit(void);

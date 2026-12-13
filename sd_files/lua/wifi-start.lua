@@ -170,8 +170,9 @@ if fs.exists(wifi_config_path) then
   -- init wi-fi if needed
   if not wifi.isInitialized() then  
     print("Initializing Wi-Fi using stored country code (".. wifi_config.country ..")")
-    if not wifi.init(wifi_config.country) then
-      print("Failed to initialize Wi-Fi")
+    local ok, err = wifi.init(wifi_config.country)
+    if not ok then
+      print("Failed to initialize Wi-Fi" .. (err and ": " .. err or ""))
       return
     end
   end
@@ -191,8 +192,9 @@ if not using_config then
       return
     end
     print("Initializing Wi-Fi...")
-    if not wifi.init(wifi_country_code) then
-      print("Failed to initialize Wi-Fi")
+    local ok, err = wifi.init(wifi_country_code)
+    if not ok then
+      print("Failed to initialize Wi-Fi" .. (err and ": " .. err or ""))
       return
     end
   end

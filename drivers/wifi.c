@@ -4,9 +4,11 @@
  */
 #include "wifi.h"
 #include "interrupt.h"
+#include "tls.h"
 
 #include "pico/stdlib.h"
 #include "pico/cyw43_arch.h"
+#include "lwip/opt.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -82,10 +84,42 @@ static int wifi_scan_callback(void *env, const cyw43_ev_scan_result_t *result) {
     return 0;
 }
 
+// lwIP's heap, which lwipopts.h points lwIP at. It and the TLS connection's buffers come from the
+// C heap the first time Wi-Fi is started, so that a session which never starts it has their 84 KB.
+unsigned char* picolua_lwip_heap;
+
+// MEM_SIZE with room for the header lwIP puts at each end and for aligning the start
+#define LWIP_HEAP_BYTES (MEM_SIZE + 64)
+
+// lwIP sets itself up once only and keeps its heap from then on
+static bool lwip_started = false;
+
+bool wifi_reserve_memory(void) {
+    if (picolua_lwip_heap == NULL) {
+        picolua_lwip_heap = malloc(LWIP_HEAP_BYTES);
+        if (picolua_lwip_heap == NULL) {
+            return false;
+        }
+    }
+    if (!tls_reserve()) {
+        if (!lwip_started) {
+            free(picolua_lwip_heap);
+            picolua_lwip_heap = NULL;
+        }
+        return false;
+    }
+    return true;
+}
+
 bool wifi_init(void) {
     if (wifi_initialized) {
         return true;
     }
+
+    if (!wifi_reserve_memory()) {
+        return false;
+    }
+    lwip_started = true;
 
     if (cyw43_arch_init() != 0) {
         return false;
@@ -107,6 +141,11 @@ bool wifi_init_with_country(const char* country) {
 
     // convert country string to cyw43 country code
     uint32_t country_code = CYW43_COUNTRY(country[0], country[1], 0);
+
+    if (!wifi_reserve_memory()) {
+        return false;
+    }
+    lwip_started = true;
 
     if (cyw43_arch_init_with_country(country_code) != 0) {
         return false;

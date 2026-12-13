@@ -19,6 +19,11 @@
 // the heap also serves mbedtls (MBEDTLS_PLATFORM_MEMORY), whose session peaks
 // around 40 KB with its 16 KB record buffer and the server's certificates
 #define MEM_SIZE                    65536
+// the heap is not an array held from boot: wifi.c takes it from the C heap when Wi-Fi is first started
+#ifndef __ASSEMBLER__
+extern unsigned char* picolua_lwip_heap;
+#endif
+#define LWIP_RAM_HEAP_POINTER       picolua_lwip_heap
 #define PBUF_POOL_SIZE              16
 // socket.c keeps a lagging reader's backlog in heap blocks that tell it when they are freed
 #define LWIP_SUPPORT_CUSTOM_PBUF    1

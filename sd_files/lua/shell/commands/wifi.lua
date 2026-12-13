@@ -58,8 +58,9 @@ return {
     elseif action == "scan" then
       if not wifi.isInitialized() then
         print("Initializing Wi-Fi...")
-        if not wifi.init("US") then
-          return sh:error("Failed to initialize Wi-Fi")
+        local ok, err = wifi.init("US")
+        if not ok then
+          return sh:error("Failed to initialize Wi-Fi" .. (err and ": " .. err or ""))
         end
       end
 

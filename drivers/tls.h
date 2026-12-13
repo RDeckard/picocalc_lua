@@ -67,6 +67,9 @@ int tls_socket_connect(tls_socket_t* sock, const char* host, uint16_t port, uint
 int tls_socket_send(tls_socket_t* sock, const void* data, size_t len);
 int tls_socket_receive(tls_socket_t* sock, void* buf, size_t maxlen, uint32_t timeout_ms);
 
+// takes the memory of the one TLS connection from the C heap, where it then stays; false when there is none
+bool tls_reserve(void);
+
 // waits as a read would and returns how many bytes are ready to read, or an error
 int tls_socket_wait(tls_socket_t* sock, uint32_t timeout_ms);
 

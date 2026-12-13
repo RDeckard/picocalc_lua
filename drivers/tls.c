@@ -34,8 +34,15 @@ static int g_tls_init_count = 0;
 // one static slot: the lwIP heap holds a single mbedtls session anyway, and
 // taking the 19 KB buffer from the C heap failed once the updater had
 // fragmented it unpacking an archive
-static tls_socket_t tls_slot;
+static tls_socket_t* tls_slot;
 static bool tls_slot_used = false;
+
+bool tls_reserve(void) {
+    if (tls_slot == NULL) {
+        tls_slot = malloc(sizeof(tls_socket_t));
+    }
+    return tls_slot != NULL;
+}
 
 // copy data to circular buffer
 static size_t tls_recv_buf_write(tls_socket_t* sock, const uint8_t* data, size_t len) {
@@ -184,10 +191,10 @@ tls_socket_t* tls_socket_create(void) {
         }
     }
 
-    if (tls_slot_used) {
+    if (tls_slot == NULL || tls_slot_used) {
         return NULL;
     }
-    tls_socket_t* sock = &tls_slot;
+    tls_socket_t* sock = tls_slot;
     memset(sock, 0, sizeof(*sock));
     tls_slot_used = true;
 
