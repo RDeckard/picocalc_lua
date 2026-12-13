@@ -141,6 +141,8 @@ static int l_gzip_read(lua_State *L) {
     if (res == TINF_DONE) {
         gz->finished = true;
     } else if (res != TINF_OK) {
+        /* the decoder's state is no longer good for another read */
+        gz->finished = true;
         return luaL_error(L, "gzip: decompression error (%d)", res);
     }
 
