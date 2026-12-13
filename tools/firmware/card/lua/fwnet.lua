@@ -175,6 +175,24 @@ case("two connections made to the device, with data sent before they are accepte
   return (verdict:gsub("%s+$", ""))
 end)
 
+case("two datagrams answered before either is read", function()
+  local sock = assert(socket.udp())
+  assert(sock:sendto("one", HOST, base + 4))
+  assert(sock:sendto("the second", HOST, base + 4))
+  pause(1)
+  local size = sock:available()
+  local got = {}
+  for i = 1, 2 do
+    local data, ip, port = sock:receivefrom(100, 3000)
+    got[i] = string.format("%q from %s:%s", tostring(data), tostring(ip), tostring(port))
+  end
+  sock:close()
+  local from = string.format(" from %s:%d", HOST, base + 4)
+  local note = got[1] .. ", " .. got[2] .. ", first size " .. tostring(size)
+  assert(got[1] == '"one"' .. from and got[2] == '"the second"' .. from and size == 3, note)
+  return note
+end)
+
 local function tls_download(port, size, gap)
   local sock = connected(socket.tls, port)
   sock:send("GET / HTTP/1.0\r\n\r\n")

@@ -12,6 +12,7 @@ On 127.0.0.1, which the simulator's gateway address 10.0.2.2 leads to:
     BASE + 4   plain TCP: reads a count, makes that many connections to BASE + 5 (which net.sh has
                the simulator forward to the device), sends "hello N" on each before reading any
                answer, and reports whether each answered "HELLO N"
+    BASE + 4   UDP: sends each datagram back to where it came from
 
 A TLS write that size goes out as full 16 KB records, which is what a release download looks like
 to the firmware. Each TLS connection's handshake size is printed, as it decides whether a firmware
@@ -118,6 +119,18 @@ def callback(port):
     return serve
 
 
+def echo_datagrams(port):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind(("127.0.0.1", port))
+
+    def serve():
+        while True:
+            data, sender = sock.recvfrom(65535)
+            sock.sendto(data, sender)
+
+    threading.Thread(target=serve, daemon=True).start()
+
+
 def listen(port, serve):
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -155,6 +168,7 @@ def main():
     listen(base + 2, tls(contexts[0]))
     listen(base + 3, tls(contexts[1]))
     listen(base + 4, callback(base + 5))
+    echo_datagrams(base + 4)
     log("listening on", base, "to", base + 4)
     while True:
         time.sleep(60)
