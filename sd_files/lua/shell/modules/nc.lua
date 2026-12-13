@@ -128,7 +128,7 @@ local function tcp_server(port)
     return
   end
 
-  local ok, bind_err = server:bind("0.0.0.0", port)
+  local ok, bind_err = server:bind(port)
   if not ok then
     print("Bind failed: " .. (bind_err or "unknown"))
     server:close()
@@ -258,7 +258,7 @@ local function udp_server(port)
     return
   end
 
-  local ok, bind_err = sock:bind("0.0.0.0", port)
+  local ok, bind_err = sock:bind(port)
   if not ok then
     print("Bind failed: " .. (bind_err or "unknown"))
     sock:close()

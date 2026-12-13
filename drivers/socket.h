@@ -47,8 +47,8 @@ typedef struct socket_handle {
     bool bound;
     bool listening;
 
-    // receive buffer (circular)
-    uint8_t recv_buf[SOCKET_RECV_BUF_SIZE];
+    // receive buffer (circular); NULL for a listening socket and for a connection not yet accepted
+    uint8_t* recv_buf;
     volatile size_t recv_head;  // write position
     volatile size_t recv_tail;  // read position
     volatile size_t recv_len;   // data available
@@ -71,6 +71,7 @@ typedef struct socket_handle {
     // accept queue for tcp servers
     struct socket_handle* accept_queue;
     struct socket_handle* next_pending; // linked list for pending connections
+    struct socket_handle* spares;       // handles set aside for the connections still to come
 } socket_handle_t;
 
 // socket creation and destruction

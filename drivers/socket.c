@@ -24,6 +24,7 @@
 // func to copy data into circular buffer
 static size_t recv_buf_write(socket_handle_t* sock, const uint8_t* data, size_t len) {
     size_t written = 0;
+    if (sock->recv_buf == NULL) return 0;
     while (written < len && sock->recv_len < SOCKET_RECV_BUF_SIZE) {
         sock->recv_buf[sock->recv_head] = data[written];
         sock->recv_head = (sock->recv_head + 1) % SOCKET_RECV_BUF_SIZE;
@@ -238,39 +239,45 @@ static err_t tcp_accept_callback(void* arg, struct tcp_pcb* newpcb, err_t err) {
         return ERR_VAL;
     }
 
-    // create new socket handle for accepted connection
-    socket_handle_t* client = calloc(1, sizeof(socket_handle_t));
+    // this runs in an interrupt, where taking memory could wait for ever on the allocator's
+    // lock, so the handle is one set aside earlier; without one lwIP drops the connection
+    socket_handle_t* client = listen_sock->spares;
     if (client == NULL) {
-        tcp_abort(newpcb);
         return ERR_MEM;
     }
+    listen_sock->spares = client->next_pending;
+    client->next_pending = NULL;
 
-    client->type = SOCKET_TYPE_TCP;
     client->pcb.tcp = newpcb;
     client->connected = true;
-    client->bound = false;
-    client->listening = false;
-    client->recv_head = 0;
-    client->recv_tail = 0;
-    client->recv_len = 0;
-    client->pending_pbuf = NULL;
-    client->pending_pbuf_offset = 0;
-    client->last_error = SOCKET_OK;
-    client->op_complete = false;
-    client->timeout_ms = 0;
-    client->accept_queue = NULL;
-    client->next_pending = NULL;
 
     // set up callbacks for new connection
     tcp_arg(newpcb, client);
     tcp_recv(newpcb, tcp_recv_callback);
     tcp_err(newpcb, tcp_err_callback);
 
-    // add to accept queue
-    client->next_pending = listen_sock->accept_queue;
-    listen_sock->accept_queue = client;
+    // at the end, so that accept hands connections out in the order they came
+    socket_handle_t** end = &listen_sock->accept_queue;
+    while (*end != NULL) {
+        end = &(*end)->next_pending;
+    }
+    *end = client;
 
     return ERR_OK;
+}
+
+// sets a zeroed handle aside for a connection the accept callback will be given
+static void add_spare(socket_handle_t* listen_sock) {
+    socket_handle_t* spare = calloc(1, sizeof(socket_handle_t));
+    if (spare == NULL) {
+        return;
+    }
+    spare->type = SOCKET_TYPE_TCP;
+
+    cyw43_arch_lwip_begin();
+    spare->next_pending = listen_sock->spares;
+    listen_sock->spares = spare;
+    cyw43_arch_lwip_end();
 }
 
 // UDP receive callback
@@ -306,11 +313,18 @@ socket_handle_t* socket_tcp_create(void) {
         return NULL;
     }
 
+    sock->recv_buf = malloc(SOCKET_RECV_BUF_SIZE);
+    if (sock->recv_buf == NULL) {
+        free(sock);
+        return NULL;
+    }
+
     cyw43_arch_lwip_begin();
     sock->pcb.tcp = tcp_new();
     cyw43_arch_lwip_end();
 
     if (sock->pcb.tcp == NULL) {
+        free(sock->recv_buf);
         free(sock);
         return NULL;
     }
@@ -350,11 +364,18 @@ socket_handle_t* socket_udp_create(void) {
         return NULL;
     }
 
+    sock->recv_buf = malloc(SOCKET_RECV_BUF_SIZE);
+    if (sock->recv_buf == NULL) {
+        free(sock);
+        return NULL;
+    }
+
     cyw43_arch_lwip_begin();
     sock->pcb.udp = udp_new();
     cyw43_arch_lwip_end();
 
     if (sock->pcb.udp == NULL) {
+        free(sock->recv_buf);
         free(sock);
         return NULL;
     }
@@ -409,15 +430,27 @@ void socket_close(socket_handle_t* sock) {
             free(pending);
         }
 
+        while (sock->spares != NULL) {
+            socket_handle_t* spare = sock->spares;
+            sock->spares = spare->next_pending;
+            free(spare);
+        }
+
         if (sock->pcb.tcp != NULL) {
             tcp_arg(sock->pcb.tcp, NULL);
-            tcp_recv(sock->pcb.tcp, NULL);
-            tcp_err(sock->pcb.tcp, NULL);
 
-            if (sock->connected || sock->listening) {
+            if (sock->listening) {
+                // a listening connection has no recv or err callback, and lwIP halts on setting one
+                tcp_accept(sock->pcb.tcp, NULL);
                 tcp_close(sock->pcb.tcp);
             } else {
-                tcp_abort(sock->pcb.tcp);
+                tcp_recv(sock->pcb.tcp, NULL);
+                tcp_err(sock->pcb.tcp, NULL);
+
+                // a close that finds no memory for its last segment leaves the connection to abort
+                if (!sock->connected || tcp_close(sock->pcb.tcp) != ERR_OK) {
+                    tcp_abort(sock->pcb.tcp);
+                }
             }
         }
     } else if (sock->type == SOCKET_TYPE_UDP) {
@@ -428,6 +461,7 @@ void socket_close(socket_handle_t* sock) {
 
     cyw43_arch_lwip_end();
 
+    free(sock->recv_buf);
     free(sock);
 }
 
@@ -613,7 +647,9 @@ int socket_bind(socket_handle_t* sock, uint16_t port, const char* address) {
 
     ip_addr_t bind_addr;
     if (address != NULL && strlen(address) > 0) {
-        ip4addr_aton(address, ip_2_ip4(&bind_addr));
+        if (!ip4addr_aton(address, ip_2_ip4(&bind_addr))) {
+            return SOCKET_ERR_INVAL;
+        }
     } else {
         ip_addr_set_any(false, &bind_addr);
     }
@@ -626,6 +662,7 @@ int socket_bind(socket_handle_t* sock, uint16_t port, const char* address) {
             cyw43_arch_lwip_end();
             return SOCKET_ERR_FAILED;
         }
+        ip_set_option(sock->pcb.tcp, SOF_REUSEADDR);
         err = tcp_bind(sock->pcb.tcp, &bind_addr, port);
     } else {
         if (sock->pcb.udp == NULL) {
@@ -665,6 +702,10 @@ int socket_listen(socket_handle_t* sock, int backlog) {
     if (backlog <= 0) {
         backlog = 4;
     }
+    // lwIP has no more connections than this to give
+    if (backlog > MEMP_NUM_TCP_PCB) {
+        backlog = MEMP_NUM_TCP_PCB;
+    }
 
     cyw43_arch_lwip_begin();
 
@@ -680,6 +721,13 @@ int socket_listen(socket_handle_t* sock, int backlog) {
     tcp_accept(sock->pcb.tcp, tcp_accept_callback);
 
     cyw43_arch_lwip_end();
+
+    // a listening socket receives no data itself
+    free(sock->recv_buf);
+    sock->recv_buf = NULL;
+    for (int i = 0; i < backlog; i++) {
+        add_spare(sock);
+    }
 
     sock->listening = true;
     return SOCKET_OK;
@@ -714,6 +762,20 @@ socket_handle_t* socket_accept(socket_handle_t* sock, uint32_t timeout_ms) {
     socket_handle_t* client = sock->accept_queue;
     sock->accept_queue = client->next_pending;
     client->next_pending = NULL;
+    cyw43_arch_lwip_end();
+
+    add_spare(sock);
+
+    uint8_t* recv_buf = malloc(SOCKET_RECV_BUF_SIZE);
+    if (recv_buf == NULL) {
+        socket_close(client);
+        return NULL;
+    }
+
+    // what the peer sent before now has been waiting in the connection's backlog
+    cyw43_arch_lwip_begin();
+    client->recv_buf = recv_buf;
+    drain_pending_pbuf(client);
     cyw43_arch_lwip_end();
 
     return client;
