@@ -180,9 +180,51 @@ void lua_post_script(lua_State *L) {
 	sound_stopall();
 	sys_stoptimer(L);
 	lcd_buffer_enable(0);
-	lua_getglobal(L, "collectgarbage");
-	lua_pcall(L, 0, 0, 0);
+	lua_gc(L, LUA_GCCOLLECT);
 	keyboard_set_interrupt_callback(NULL);
+}
+
+// the C library's exit stops the device for good, so os.exit ends the script with an error instead
+static int l_exit(lua_State *L) {
+	return luaL_error(L, "os.exit called");
+}
+
+// given back to the allocator so that there is memory to print with when a panic is for want of it
+static void* panic_reserve;
+
+// A panic is an error raised outside every protected call. Returning from here would end in the C
+// library's abort, which stops the device so that it no longer sees Ctrl+Alt+Del, so this waits
+// for that key with the message on the screen.
+static int panic_wait(lua_State *L) {
+	const char *msg = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "error object is not a string";
+	free(panic_reserve);
+	panic_reserve = NULL;
+	fprintf(stderr, "\nLua stopped: %s\nPress Ctrl+Alt+Del to restart.\n", msg);
+	while (true) {
+		if (keyboard_restart_requested()) keyboard_restart();
+		sleep_ms(10);
+	}
+	return 0;
+}
+
+// one line typed at the prompt: compiled, run, and its results printed
+static int prompt_line(lua_State *L) {
+	const char *line = lua_touserdata(L, 1);
+	lua_settop(L, 0);
+
+	const char *retline = lua_pushfstring(L, "return %s;", line);
+	int status = luaL_loadbuffer(L, retline, strlen(retline), "=stdin");
+	if (status != LUA_OK) {
+		lua_pop(L, 2);
+		status = luaL_loadbuffer(L, line, strlen(line), "=stdin");
+	} else lua_remove(L, -2);
+	if (status != LUA_OK) return lua_error(L);
+
+	lua_call(L, 0, LUA_MULTRET);
+	printf("\x1b[96m");
+	l_print(L);
+	printf("\x1b[m");
+	return 0;
 }
 
 void lua_bootscreen() {
@@ -207,6 +249,12 @@ void lua_main() {
 	lua_sethook(L, lua_interrupt, LUA_MASKCOUNT, INTERRUPT_COUNT);
 	luaL_openselectedlibs(L, ~LUA_IOLIBK, 0);
 	wrap_debug_hooks(L);
+	panic_reserve = malloc(1024);
+	lua_atpanic(L, panic_wait);
+	lua_getglobal(L, "os");
+	lua_pushcfunction(L, l_exit);
+	lua_setfield(L, -2, "exit");
+	lua_pop(L, 1);
 
 	keyboard_set_screenshot_callback(keyboard_screenshot);
 	keyboard_set_idle_callback(keyboard_idle);
@@ -240,32 +288,18 @@ void lua_main() {
 		term_set_blinking_cursor(false);
 
 		lua_settop(L, 0);
-		//int num_results = 1;
-		
+
 		lua_pre_script(L);
 
-		const char *retline = lua_pushfstring(L, "return %s;", line);
-		status = luaL_loadbuffer(L, retline, strlen(retline), "=stdin");
-		if (status != LUA_OK) {
-			lua_pop(L, 2);
-			status = luaL_loadbuffer(L, line, strlen(line), "=stdin");
-			//num_results = 0;
-		} else lua_remove(L, -2);
-		if (status != LUA_OK) {
+		// in a protected call, as running out of memory outside one while the line is compiled
+		// would be a panic
+		lua_pushcfunction(L, prompt_line);
+		lua_pushlightuserdata(L, line);
+		if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
 			const char *msg = lua_tostring(L, -1);
-			fprintf(stderr, "%s\n", msg);
-		} else {
-			status = lua_pcall(L, 0, LUA_MULTRET, 0);
-			if(status != LUA_OK) {
-				const char *msg = lua_tostring(L, -1);
-				fprintf(stderr, "%s\n", msg);
-			} else {
-				printf("\x1b[96m");
-				l_print(L);
-				printf("\x1b[m");
-			}
+			fprintf(stderr, "%s\n", msg ? msg : "error object is not a string");
 		}
-		
+
 		lua_post_script(L);
 	}
 
