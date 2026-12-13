@@ -108,16 +108,15 @@ local function write_version(ver)
   return true
 end
 
--- build the API URL for fetching latest tag
-local function tags_url(cfg)
+-- the API URL of the latest published release; the newest tag is not
+-- asked for, as its release may still be a draft with no files to download
+local function latest_release_url(cfg)
   local prefix = ""
   if cfg.platform == "forgejo" or cfg.platform == "gitea" then
     prefix = "/api/v1"
   end
-  local limit_param = cfg.platform == "github"
-    and "?per_page=1" or "?limit=1"
   return cfg.host .. prefix .. "/repos/"
-    .. cfg.owner .. "/" .. cfg.repo .. "/tags" .. limit_param
+    .. cfg.owner .. "/" .. cfg.repo .. "/releases/latest"
 end
 
 -- build download URL for a release asset
@@ -232,13 +231,12 @@ local function download_file(url, dest_path, sh)
   return bytes
 end
 
--- fetch latest tag from the forge
+-- fetch the tag of the latest published release from the forge
 local function fetch_latest_tag(cfg, sh)
   local http = require("lua/modules/http")
-  local json = require("lua/modules/json")
   collectgarbage("collect")
 
-  local url = tags_url(cfg)
+  local url = latest_release_url(cfg)
   term.write(c.cyan .. "Checking " .. c.white .. url .. "\n")
 
   local resp = http.get(url)
@@ -248,26 +246,26 @@ local function fetch_latest_tag(cfg, sh)
   collectgarbage("collect")
 
   if not resp then
-    package.loaded["lua/modules/json"] = nil
-    collectgarbage("collect")
     return nil, "No response from server"
   end
+  if resp.status == 404 then
+    return nil, "No published release"
+  end
   if resp.status ~= 200 then
-    package.loaded["lua/modules/json"] = nil
-    collectgarbage("collect")
     return nil, "HTTP " .. tostring(resp.status)
   end
 
-  local ok, tags = pcall(json.decode, resp.body)
+  -- the answer describes every file of the release and runs to 10 KB and
+  -- more, so the one field wanted is picked out without decoding the rest
+  local tag = resp.body and resp.body:match('"tag_name"%s*:%s*"([^"]+)"')
   resp = nil
-  package.loaded["lua/modules/json"] = nil
   collectgarbage("collect")
 
-  if not ok or type(tags) ~= "table" or #tags == 0 then
-    return nil, "Could not parse tags response"
+  if not tag then
+    return nil, "Could not find the release's tag in the response"
   end
 
-  return tags[1].name
+  return tag
 end
 
 ------------------------------------------------------------

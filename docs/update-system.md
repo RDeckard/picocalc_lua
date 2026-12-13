@@ -59,7 +59,7 @@ return {
 Runs the full update flow:
 
 1. Reads the SD card files' version from `/version.txt` and the running firmware's from `sys.version`
-2. Queries the forge for the latest tagged release
+2. Queries the forge for the latest published release
 3. Compares both versions with it (semver: `vX.Y.Z`)
 4. Offers whichever is behind: the SD card files, the firmware, or both
 5. If the SD card files are to be updated, checks that enough memory is free, and asks before going on if not
@@ -79,12 +79,12 @@ Displays the active configuration and whether it came from the file or the built
 
 ### Version Check
 
-The updater fetches the latest tag from the forge's API:
+The updater asks the forge's API for the latest published release:
 
-- **GitHub:** `GET https://api.github.com/repos/{owner}/{repo}/tags?per_page=1`
-- **Forgejo/Gitea:** `GET https://{host}/api/v1/repos/{owner}/{repo}/tags?limit=1`
+- **GitHub:** `GET https://api.github.com/repos/{owner}/{repo}/releases/latest`
+- **Forgejo/Gitea:** `GET https://{host}/api/v1/repos/{owner}/{repo}/releases/latest`
 
-The response is a small JSON array (under 1KB). Only the first tag's `name` field is used. This is compared against the version string in `/version.txt` using semver comparison (`vX.Y.Z` format). A `/version.txt` without an `X.Y.Z` number, which is what an archive built from an untagged commit carries, counts as older than any release.
+A draft or a pre-release is not the latest release, so a version that has been tagged but whose release is not yet published is not offered. The response is a JSON object of 10 KB and more, of which only the `tag_name` field is used. This is compared against the version string in `/version.txt` using semver comparison (`vX.Y.Z` format). A `/version.txt` without an `X.Y.Z` number, which is what an archive built from an untagged commit carries, counts as older than any release.
 
 The running firmware is compared with the same tag, separately from the SD card files. If the SD card files are current but the firmware is older, which is what a failed or declined firmware download leaves behind, `update` reports `Firmware update available!` and offers the firmware alone, with no memory check or backup since nothing else on the card changes. The firmware's version only changes once the uf2-loader has installed the file, so a firmware that is downloaded but not yet installed is still reported: the updater says the file is already in the loader directory, repeats the install steps and asks `Download firmware again? [y/N]`.
 
@@ -136,7 +136,7 @@ To install the firmware after downloading:
 
 ```
 [/:> update
-Checking https://api.github.com/repos/seclorum/picocalc_lua/tags?per_page=1
+Checking https://api.github.com/repos/seclorum/picocalc_lua/releases/latest
 Current version: v0.1.0
        Firmware: v0.1.0
  Latest version: v0.2.0
@@ -228,7 +228,9 @@ The release workflow then stages a draft release with the assets; publish it fro
 
 **"HTTP 404"** -- Check that the release exists on the forge and the asset filenames match the config. Verify `download_base` is correct (GitHub uses `github.com`, not `api.github.com` for downloads).
 
-**"Could not parse tags response"** -- The forge may require authentication, or the repo may have no tags. Verify the repo is public and has at least one tag.
+**"No published release"** -- The repo has no release that is published and not a pre-release. A release that is still a draft does not count.
+
+**"Could not find the release's tag in the response"** -- The forge answered with something other than a release. It may require authentication; verify the repo is public.
 
 **"Already up to date"** -- The version in `/version.txt` and the running firmware both match or are newer than the latest tag. To force a re-install of the SD card files, edit `/version.txt` to an older version or delete it.
 
