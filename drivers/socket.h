@@ -81,6 +81,9 @@ int socket_connect(socket_handle_t* sock, const char* host, uint16_t port, uint3
 int socket_send(socket_handle_t* sock, const void* data, size_t len);
 int socket_receive(socket_handle_t* sock, void* buf, size_t maxlen, uint32_t timeout_ms);
 
+// waits as a read would and returns how many bytes the read would give, or an error
+int socket_wait(socket_handle_t* sock, uint32_t timeout_ms);
+
 // tcp server functons
 int socket_bind(socket_handle_t* sock, uint16_t port, const char* address);
 int socket_listen(socket_handle_t* sock, int backlog);

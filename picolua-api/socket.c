@@ -50,6 +50,18 @@ static int push_socket_error(lua_State* L, int err) {
     return 2;
 }
 
+// The Lua object is made before the driver's socket: made after, running out of memory for it
+// would raise an error and leave that socket open with nothing able to close it.
+static lua_socket_t* push_socket(lua_State* L) {
+    lua_socket_t* sock = (lua_socket_t*)lua_newuserdata(L, sizeof(lua_socket_t));
+    sock->handle = NULL;
+
+    luaL_getmetatable(L, SOCKET_HANDLE);
+    lua_setmetatable(L, -2);
+
+    return sock;
+}
+
 // socket creation 
 
 // socket.tcp() -> Socket
@@ -60,18 +72,13 @@ static int l_socket_tcp(lua_State* L) {
         return 2;
     }
 
-    socket_handle_t* handle = socket_tcp_create();
-    if (handle == NULL) {
+    lua_socket_t* sock = push_socket(L);
+    sock->handle = socket_tcp_create();
+    if (sock->handle == NULL) {
         lua_pushnil(L);
         lua_pushstring(L, "failed to create TCP socket");
         return 2;
     }
-
-    lua_socket_t* sock = (lua_socket_t*)lua_newuserdata(L, sizeof(lua_socket_t));
-    sock->handle = handle;
-
-    luaL_getmetatable(L, SOCKET_HANDLE);
-    lua_setmetatable(L, -2);
 
     return 1;
 }
@@ -84,18 +91,13 @@ static int l_socket_udp(lua_State* L) {
         return 2;
     }
 
-    socket_handle_t* handle = socket_udp_create();
-    if (handle == NULL) {
+    lua_socket_t* sock = push_socket(L);
+    sock->handle = socket_udp_create();
+    if (sock->handle == NULL) {
         lua_pushnil(L);
         lua_pushstring(L, "failed to create UDP socket");
         return 2;
     }
-
-    lua_socket_t* sock = (lua_socket_t*)lua_newuserdata(L, sizeof(lua_socket_t));
-    sock->handle = handle;
-
-    luaL_getmetatable(L, SOCKET_HANDLE);
-    lua_setmetatable(L, -2);
 
     return 1;
 }
@@ -150,22 +152,26 @@ static int l_socket_receive(lua_State* L) {
     if (size < 1) size = DEFAULT_RECV_SIZE;
     if (size > MAX_RECV_SIZE) size = MAX_RECV_SIZE;
 
-    char* buf = malloc(size);
-    if (buf == NULL) {
-        lua_pushnil(L);
-        lua_pushstring(L, "out of memory");
-        return 2;
+    if (sock->handle->type != SOCKET_TYPE_TCP) {
+        return push_socket_error(L, SOCKET_ERR_INVAL);
     }
 
-    int received = socket_receive(sock->handle, buf, size, timeout);
+    // the buffer is no larger than what has arrived, and it is Lua's own, which Lua frees
+    // if it then has no memory for the string
+    int ready = socket_wait(sock->handle, timeout);
+    if (ready < 0) {
+        return push_socket_error(L, ready);
+    }
+    if (ready < size) size = ready;
 
+    luaL_Buffer b;
+    char* buf = luaL_buffinitsize(L, &b, size);
+    int received = socket_receive(sock->handle, buf, size, timeout);
     if (received < 0) {
-        free(buf);
         return push_socket_error(L, received);
     }
 
-    lua_pushlstring(L, buf, received);
-    free(buf);
+    luaL_pushresultsize(&b, received);
     return 1;
 }
 
@@ -251,18 +257,13 @@ static int l_socket_accept(lua_State* L) {
     lua_socket_t* sock = checksocket(L, 1);
     uint32_t timeout = (uint32_t)luaL_optinteger(L, 2, 0);
 
-    socket_handle_t* client = socket_accept(sock->handle, timeout);
-    if (client == NULL) {
+    lua_socket_t* client_sock = push_socket(L);
+    client_sock->handle = socket_accept(sock->handle, timeout);
+    if (client_sock->handle == NULL) {
         lua_pushnil(L);
         lua_pushstring(L, "accept failed or timeout");
         return 2;
     }
-
-    lua_socket_t* client_sock = (lua_socket_t*)lua_newuserdata(L, sizeof(lua_socket_t));
-    client_sock->handle = client;
-
-    luaL_getmetatable(L, SOCKET_HANDLE);
-    lua_setmetatable(L, -2);
 
     return 1;
 }
@@ -301,30 +302,33 @@ static int l_socket_receivefrom(lua_State* L) {
     if (size < 1) size = DEFAULT_RECV_SIZE;
     if (size > MAX_RECV_SIZE) size = MAX_RECV_SIZE;
 
-    char* buf = malloc(size);
-    if (buf == NULL) {
-        lua_pushnil(L);
-        lua_pushstring(L, "out of memory");
-        return 2;
+    if (sock->handle->type != SOCKET_TYPE_UDP) {
+        return push_socket_error(L, SOCKET_ERR_INVAL);
     }
+
+    // the buffer is no larger than the datagram, and it is Lua's own, which Lua frees
+    // if it then has no memory for the string
+    int ready = socket_wait(sock->handle, timeout);
+    if (ready < 0) {
+        return push_socket_error(L, ready);
+    }
+    if (ready < size) size = ready;
 
     char from_ip[16];
     uint16_t from_port;
 
+    luaL_Buffer b;
+    char* buf = luaL_buffinitsize(L, &b, size);
     int received = socket_receivefrom(sock->handle, buf, size,
                                        from_ip, sizeof(from_ip), &from_port,
                                        timeout);
-
     if (received < 0) {
-        free(buf);
         return push_socket_error(L, received);
     }
 
-    lua_pushlstring(L, buf, received);
+    luaL_pushresultsize(&b, received);
     lua_pushstring(L, from_ip);
     lua_pushinteger(L, from_port);
-
-    free(buf);
     return 3;
 }
 
@@ -458,18 +462,20 @@ static int l_socket_tls(lua_State* L) {
         return 2;
     }
 
-    tls_socket_t* handle = tls_socket_create();
-    if (handle == NULL) {
+    // before the driver's socket for the reason given at push_socket, and here that socket
+    // is the only one there is
+    lua_tls_socket_t* sock = (lua_tls_socket_t*)lua_newuserdata(L, sizeof(lua_tls_socket_t));
+    sock->handle = NULL;
+
+    luaL_getmetatable(L, TLS_SOCKET_HANDLE);
+    lua_setmetatable(L, -2);
+
+    sock->handle = tls_socket_create();
+    if (sock->handle == NULL) {
         lua_pushnil(L);
         lua_pushstring(L, "failed to create TLS socket");
         return 2;
     }
-
-    lua_tls_socket_t* sock = (lua_tls_socket_t*)lua_newuserdata(L, sizeof(lua_tls_socket_t));
-    sock->handle = handle;
-
-    luaL_getmetatable(L, TLS_SOCKET_HANDLE);
-    lua_setmetatable(L, -2);
 
     return 1;
 }
@@ -522,22 +528,22 @@ static int l_tls_socket_receive(lua_State* L) {
     if (size < 1) size = DEFAULT_RECV_SIZE;
     if (size > MAX_RECV_SIZE) size = MAX_RECV_SIZE;
 
-    char* buf = malloc(size);
-    if (buf == NULL) {
-        lua_pushnil(L);
-        lua_pushstring(L, "out of memory");
-        return 2;
+    // the buffer is no larger than what has arrived, and it is Lua's own, which Lua frees
+    // if it then has no memory for the string
+    int ready = tls_socket_wait(sock->handle, timeout);
+    if (ready < 0) {
+        return push_tls_error(L, ready);
     }
+    if (ready < size) size = ready;
 
+    luaL_Buffer b;
+    char* buf = luaL_buffinitsize(L, &b, size);
     int received = tls_socket_receive(sock->handle, buf, size, timeout);
-
     if (received < 0) {
-        free(buf);
         return push_tls_error(L, received);
     }
 
-    lua_pushlstring(L, buf, received);
-    free(buf);
+    luaL_pushresultsize(&b, received);
     return 1;
 }
 

@@ -344,19 +344,16 @@ int tls_socket_send(tls_socket_t* sock, const void* data, size_t len) {
         return TLS_ERR_FAILED;
     }
 
-    // flush output
-    err = altcp_output(sock->pcb);
+    // the data is queued whatever this returns, and lwIP sends it from its timer; reporting
+    // a failure would have the caller send the same bytes again
+    altcp_output(sock->pcb);
     cyw43_arch_lwip_end();
-
-    if (err != ERR_OK) {
-        return TLS_ERR_FAILED;
-    }
 
     return (int)to_send;
 }
 
-int tls_socket_receive(tls_socket_t* sock, void* buf, size_t maxlen, uint32_t timeout_ms) {
-    if (sock == NULL || buf == NULL) {
+int tls_socket_wait(tls_socket_t* sock, uint32_t timeout_ms) {
+    if (sock == NULL) {
         return TLS_ERR_INVAL;
     }
 
@@ -388,6 +385,19 @@ int tls_socket_receive(tls_socket_t* sock, void* buf, size_t maxlen, uint32_t ti
                 return TLS_ERR_TIMEOUT;
             }
         }
+    }
+
+    return (int)sock->recv_len;
+}
+
+int tls_socket_receive(tls_socket_t* sock, void* buf, size_t maxlen, uint32_t timeout_ms) {
+    if (sock == NULL || buf == NULL) {
+        return TLS_ERR_INVAL;
+    }
+
+    int ready = tls_socket_wait(sock, timeout_ms);
+    if (ready < 0) {
+        return ready;
     }
 
     // under the lwIP lock so the read cannot race the callback's writes to

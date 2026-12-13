@@ -574,26 +574,15 @@ int socket_send(socket_handle_t* sock, const void* data, size_t len) {
         return SOCKET_ERR_FAILED;
     }
 
-    // flush output
-    err = tcp_output(sock->pcb.tcp);
+    // the data is queued whatever this returns, and lwIP sends it from its timer; reporting
+    // a failure would have the caller send the same bytes again
+    tcp_output(sock->pcb.tcp);
     cyw43_arch_lwip_end();
-
-    if (err != ERR_OK) {
-        return SOCKET_ERR_FAILED;
-    }
 
     return (int)to_send;
 }
 
-int socket_receive(socket_handle_t* sock, void* buf, size_t maxlen, uint32_t timeout_ms) {
-    if (sock == NULL || buf == NULL) {
-        return SOCKET_ERR_INVAL;
-    }
-
-    if (sock->type != SOCKET_TYPE_TCP) {
-        return SOCKET_ERR_INVAL;
-    }
-
+static int wait_for_stream(socket_handle_t* sock, uint32_t timeout_ms) {
     // drain any pending pbuf overflow before checking buffer state
     // (the callback may have saved data here that hasn't reached the
     // circular buffer yet -- must drain before we declare "no data")
@@ -632,6 +621,58 @@ int socket_receive(socket_handle_t* sock, void* buf, size_t maxlen, uint32_t tim
                 return SOCKET_ERR_TIMEOUT;
             }
         }
+    }
+
+    return SOCKET_OK;
+}
+
+static int wait_for_datagram(socket_handle_t* sock, uint32_t timeout_ms) {
+    uint32_t start = to_ms_since_boot(get_absolute_time());
+    uint32_t effective_timeout = timeout_ms > 0 ? timeout_ms : sock->timeout_ms;
+
+    while (sock->recv_len == 0) {
+        cyw43_arch_poll();
+        sleep_ms(1);
+
+        if (should_interrupt) {
+            return SOCKET_ERR_INTERRUPTED;
+        }
+
+        if (effective_timeout > 0) {
+            if (to_ms_since_boot(get_absolute_time()) - start > effective_timeout) {
+                return SOCKET_ERR_TIMEOUT;
+            }
+        }
+    }
+
+    return SOCKET_OK;
+}
+
+int socket_wait(socket_handle_t* sock, uint32_t timeout_ms) {
+    if (sock == NULL) {
+        return SOCKET_ERR_INVAL;
+    }
+
+    int err = sock->type == SOCKET_TYPE_TCP ? wait_for_stream(sock, timeout_ms)
+                                            : wait_for_datagram(sock, timeout_ms);
+    if (err != SOCKET_OK) {
+        return err;
+    }
+    return (int)socket_available(sock);
+}
+
+int socket_receive(socket_handle_t* sock, void* buf, size_t maxlen, uint32_t timeout_ms) {
+    if (sock == NULL || buf == NULL) {
+        return SOCKET_ERR_INVAL;
+    }
+
+    if (sock->type != SOCKET_TYPE_TCP) {
+        return SOCKET_ERR_INVAL;
+    }
+
+    int err = wait_for_stream(sock, timeout_ms);
+    if (err != SOCKET_OK) {
+        return err;
     }
 
     // read from buffer and drain pending under the lwIP lock so that
@@ -863,23 +904,9 @@ int socket_receivefrom(socket_handle_t* sock, void* buf, size_t maxlen, char* fr
         return SOCKET_ERR_INVAL;
     }
 
-    uint32_t start = to_ms_since_boot(get_absolute_time());
-    uint32_t effective_timeout = timeout_ms > 0 ? timeout_ms : sock->timeout_ms;
-
-    // wait for data
-    while (sock->recv_len == 0) {
-        cyw43_arch_poll();
-        sleep_ms(1);
-
-        if (should_interrupt) {
-            return SOCKET_ERR_INTERRUPTED;
-        }
-
-        if (effective_timeout > 0) {
-            if (to_ms_since_boot(get_absolute_time()) - start > effective_timeout) {
-                return SOCKET_ERR_TIMEOUT;
-            }
-        }
+    int err = wait_for_datagram(sock, timeout_ms);
+    if (err != SOCKET_OK) {
+        return err;
     }
 
     // under the lwIP lock, so that the callback cannot add a datagram while this one is taken out
