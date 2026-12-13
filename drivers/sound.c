@@ -17,7 +17,8 @@ static int sound_dma_timer;
 static dma_channel_config sound_dma_config;
 
 #define SOUND_BUFFER_SIZE 1024
-#define SOUND_BUFFER_COUNT 4
+// one buffer plays while the other is filled
+#define SOUND_BUFFER_COUNT 2
 static uint16_t sound_buffer[SOUND_BUFFER_COUNT][SOUND_BUFFER_SIZE];
 static uint8_t sound_buffer_select;
 static absolute_time_t buffer_time_corrector;
