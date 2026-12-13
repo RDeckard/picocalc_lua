@@ -177,11 +177,13 @@ void lua_pre_script(lua_State *L) {
 }
 
 void lua_post_script(lua_State *L) {
+	// a Break that came too late to stop this script must not stop whatever runs next
+	keyboard_set_interrupt_callback(NULL);
+	should_interrupt = false;
 	sound_stopall();
 	sys_stoptimer(L);
 	lcd_buffer_enable(0);
 	lua_gc(L, LUA_GCCOLLECT);
-	keyboard_set_interrupt_callback(NULL);
 }
 
 // the C library's exit stops the device for good, so os.exit ends the script with an error instead
