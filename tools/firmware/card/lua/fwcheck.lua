@@ -80,6 +80,74 @@ case("timer after a script cleared its hook", function()
   assert(ticks >= 3, "the timer ran " .. ticks .. " times in a second")
 end)
 
+case("timer set again from inside its callback", function()
+  local first, second = 0, 0
+  sys.repeatTimer(20, function()
+    first = first + 1
+    sys.repeatTimer(20, function() second = second + 1 end)
+  end)
+  spin(1)
+  sys.stopTimer()
+  assert(first == 1 and second > 10, string.format("the first callback ran %d times and its replacement %d", first, second))
+  -- each of these is set from the one before, and there are more of them than the SDK has alarms
+  local count = 0
+  local function again()
+    count = count + 1
+    if count < 40 then sys.repeatTimer(10, again) else sys.stopTimer() end
+  end
+  sys.repeatTimer(10, again)
+  spin(1.5)
+  assert(count == 40, "a chain of 40 timers stopped at " .. count)
+  local ticks = 0
+  sys.repeatTimer(50, function() ticks = ticks + 1 end)
+  spin(0.5)
+  sys.stopTimer()
+  assert(ticks >= 3, "a timer set after those ran " .. ticks .. " times in half a second")
+end)
+
+case("timer whose callback fails", function()
+  local calls = 0
+  sys.repeatTimer(20, function()
+    calls = calls + 1
+    error("this error is part of the check")
+  end)
+  spin(0.5)
+  assert(calls == 1, "the failed callback was called " .. calls .. " times")
+  local ticks = 0
+  sys.repeatTimer(50, function() ticks = ticks + 1 end)
+  spin(0.5)
+  sys.stopTimer()
+  assert(ticks >= 3, "a timer set after it ran " .. ticks .. " times in half a second")
+end)
+
+case("pins the chip does not have", function()
+  for _, pin in ipairs({-1, 64, 100000}) do
+    assert(not pcall(sys.setOutput, pin, true), "setOutput took pin " .. pin)
+    assert(not pcall(sys.setPin, pin, true), "setPin took pin " .. pin)
+    assert(not pcall(sys.getPin, pin), "getPin took pin " .. pin)
+  end
+end)
+
+case("os.exit", function()
+  local ok, err = pcall(os.exit, 1)
+  assert(not ok and tostring(err):find("os.exit", 1, true), tostring(err))
+end)
+
+case("gzip reader after a decoding error", function()
+  local path = "/fwcheck-bad.gz"
+  local f = fs.open(path, "w")
+  -- a gzip header, then a block of a type that does not exist
+  f:write("\31\139\8\0\0\0\0\0\0\3" .. ("\255"):rep(64))
+  f:close()
+  local reader = gzip.open(path)
+  local ok = pcall(reader.read, reader, 100)
+  local again_ok, again = pcall(reader.read, reader, 100)
+  reader:close()
+  fs.delete(path)
+  assert(not ok, "the bad data was read without an error")
+  assert(again_ok and again == nil, "the next read gave " .. tostring(again))
+end)
+
 case("hook set and cleared on a coroutine", function()
   local co = coroutine.create(function() spin(0.2) return "ended" end)
   local lines = 0
