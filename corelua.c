@@ -3,6 +3,7 @@
 #include <stdlib.h>
 
 #include "interrupt.h"
+#include "fault.h"
 #include "drivers/lcd.h"
 #include "drivers/draw.h"
 #include "drivers/keyboard.h"
@@ -267,6 +268,23 @@ void lua_main() {
 	if (mounted && fs_exists(STARTUP_FONT)) lcd_load_font(STARTUP_FONT);
 
 	lua_bootscreen();
+
+	fault_t fault;
+	if (fault_last(&fault)) {
+		if (fault.stack_unusable) {
+			printf("\x1b[91mRestarted after a fault on core %lu with the C stack\nrun out or its pointer outside memory.\x1b[m\n",
+				(unsigned long)fault.core);
+		} else {
+			printf("\x1b[91mRestarted after a fault at %08lx,\ncalled from %08lx, on core %lu.\x1b[m\n",
+				(unsigned long)fault.pc, (unsigned long)fault.lr, (unsigned long)fault.core);
+		}
+		// waits, so that the message can be read and a fault in the startup file does not
+		// restart the device over and over unseen
+		printf("Press a key to go on.\n");
+		keyboard_flush();
+		keyboard_wait_ex(true, true);
+	}
+
 	if (mounted) {
 		printf("\x1b[92mSD card mounted!\x1b[m\n");
 		if (!fs_crc_checked()) printf("\x1b[93mThis card refuses CRC checks, so reads are unchecked\x1b[m\n");

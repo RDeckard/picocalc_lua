@@ -56,6 +56,7 @@ add_executable(picolua
 	picolua.c
 	corelua.c
 	syscalls.c
+	fault.c
 	${CMAKE_CURRENT_BINARY_DIR}/version.c
 	sdcard/tf_card.c
 	submodules/pico_fatfs/fatfs/ff.c
