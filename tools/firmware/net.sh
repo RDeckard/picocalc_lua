@@ -1,11 +1,11 @@
 #!/bin/sh
 # Runs card/lua/fwnet.lua on a Wi-Fi firmware in picocalc-sim against netserver.py: pings, plain
-# downloads with a slow reader, and TLS downloads in full-size records.
+# downloads with a slow reader, TLS downloads in full-size records, and connections made to the device.
 #
 #   tools/firmware/net.sh UF2 [TEXT]
 #
 # With TEXT only the cases whose names contain it run. BASE_PORT (default 9470) is the first of the
-# four local ports the listeners take. Certificates are made for the run with openssl and deleted
+# six local ports taken: five listeners, and one forwarded to port 7000 on the device. Certificates are made for the run with openssl and deleted
 # after it. The exit status is 0 when every case passed.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
@@ -32,7 +32,7 @@ printf '%s\n' "$base" > "$work/card/fwnet.port"
 [ -n "$2" ] && printf '%s\n' "$2" > "$work/card/fwnet.only"
 printf 'type run /lua/fwnet.lua\\n\nwait %s\nscreenshot fwnet.png\n' "${WAIT_MS:-200000}" > "$work/keys.pcs"
 
-WIFI=1 OVERLAY="$work/card" PULL=/fwnet.txt "$here/../sim/run.sh" "$1" "$work/keys.pcs" "$work" || true
+WIFI=1 FORWARD="127.0.0.1:$((base + 5)):7000" OVERLAY="$work/card" PULL=/fwnet.txt "$here/../sim/run.sh" "$1" "$work/keys.pcs" "$work" || true
 
 [ -n "$VERBOSE" ] && sed 's/^/server: /' "$work/server.log"
 if [ ! -f "$work/fwnet.txt" ]; then

@@ -9,6 +9,9 @@ On 127.0.0.1, which the simulator's gateway address 10.0.2.2 leads to:
     BASE + 1   plain TCP: 40,000 bytes in writes of 100, so they arrive as many small packets
     BASE + 2   TLS with SMALL_CERT: after a request, 100,000 bytes in one write
     BASE + 3   TLS with BIG_CERT: the same
+    BASE + 4   plain TCP: reads a count, makes that many connections to BASE + 5 (which net.sh has
+               the simulator forward to the device), sends "hello N" on each before reading any
+               answer, and reports whether each answered "HELLO N"
 
 A TLS write that size goes out as full 16 KB records, which is what a release download looks like
 to the firmware. Each TLS connection's handshake size is printed, as it decides whether a firmware
@@ -81,6 +84,40 @@ def tls(context):
     return serve
 
 
+def callback(port):
+    def serve(conn):
+        line = b""
+        while not line.endswith(b"\n"):
+            more = conn.recv(16)
+            if not more:
+                return
+            line += more
+        peers = []
+        for number in range(1, int(line) + 1):
+            peer = socket.create_connection(("127.0.0.1", port), timeout=10)
+            peer.sendall(b"hello %d\n" % number)
+            peers.append(peer)
+        problems = []
+        for number, peer in enumerate(peers, 1):
+            want, got = b"HELLO %d\n" % number, b""
+            try:
+                while len(got) < len(want):
+                    more = peer.recv(100)
+                    if not more:
+                        break
+                    got += more
+            except OSError as error:
+                got += repr(error).encode()
+            if got != want:
+                problems.append("connection %d answered %r" % (number, got))
+            peer.close()
+        verdict = "bad: " + "; ".join(problems) if problems else "ok %d connections answered" % len(peers)
+        log("callback:", verdict)
+        conn.sendall(verdict.encode() + b"\n")
+        time.sleep(1)
+    return serve
+
+
 def listen(port, serve):
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -117,7 +154,8 @@ def main():
     listen(base + 1, drip)
     listen(base + 2, tls(contexts[0]))
     listen(base + 3, tls(contexts[1]))
-    log("listening on", base, "to", base + 3)
+    listen(base + 4, callback(base + 5))
+    log("listening on", base, "to", base + 4)
     while True:
         time.sleep(60)
 

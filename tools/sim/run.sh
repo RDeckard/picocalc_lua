@@ -15,6 +15,7 @@
 #   WIFI=1        join the simulator's access point before SCRIPT starts
 #   PLAIN=1       the board has no Wi-Fi, so the boot asks only whether to start the shell
 #   PULL          files to copy off the card into OUTDIR after the run, such as "/checks.txt /log.txt"
+#   FORWARD       [ADDR:]HOSTPORT:PORT, a port on this machine that leads to PORT on the device
 #
 # The card also gets tools/sim/card: blocks.lua (largest free block, and how much can be had in 4 KB
 # blocks), fragment.lua (pins allocations through the free memory), gzbench.lua (times gzip on
@@ -60,9 +61,11 @@ cp -r "$here/card"/. "$work/card/"
 
 wifi=--no-wifi
 [ -n "$WIFI" ] && wifi=
+forward=
+[ -n "$FORWARD" ] && forward="--forward $FORWARD"
 cd "$out"
 status=0
-"$SIM" --headless --flash none $wifi --card "$work/card.img" --script "$work/run.pcs" "$uf2" >/dev/null 2>&1 || status=$?
+"$SIM" --headless --flash none $wifi $forward --card "$work/card.img" --script "$work/run.pcs" "$uf2" >/dev/null 2>&1 || status=$?
 for f in $PULL; do
     "$here/cardfile.py" "$work/card.img" "$f" > "$(basename "$f")" || rm -f "$(basename "$f")"
 done
