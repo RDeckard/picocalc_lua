@@ -94,18 +94,18 @@ void draw_sprite_local(i16 x, i16 y, Spritesheet* sprite, u8 spriteid, u8 flip) 
 	i16 y_source = 0; // clip top
 	if (y < 0) { y_source = -y; y = 0; }
 	i16 w_stop = sprite->width - x_source; // clip right
-	if (x + sprite->width >= LCD_WIDTH) { w_stop -= x + sprite->width - LCD_WIDTH - 1; }
+	if (x + w_stop > LCD_WIDTH) w_stop = LCD_WIDTH - x;
 	i16 h_stop = sprite->height - y_source; // clip bottom
-	if (y + sprite->height >= LCD_HEIGHT) { h_stop -= y + sprite->height - LCD_HEIGHT - 1; }
+	if (y + h_stop > LCD_HEIGHT) h_stop = LCD_HEIGHT - y;
 
 	int y_offset;
 	int spr_offset = sprite->width * sprite->height * (spriteid % sprite->count);
 	Color c;
 	for (int j = 0; j < h_stop; j++) {
-		if (flip & DRAW_MIRROR_V) y_offset = (sprite->height - j - y_source) * sprite->width;
+		if (flip & DRAW_MIRROR_V) y_offset = (sprite->height - 1 - j - y_source) * sprite->width;
 		else y_offset = (j + y_source) * sprite->width;
 		for (int i = 0; i < w_stop; i++) {
-			if (flip & DRAW_MIRROR_H) c = sprite->bitmap[spr_offset + y_offset + (sprite->width - i - x_source)];
+			if (flip & DRAW_MIRROR_H) c = sprite->bitmap[spr_offset + y_offset + (sprite->width - 1 - i - x_source)];
 			else c = sprite->bitmap[spr_offset + y_offset + i + x_source];
 			if (c != sprite->mask) draw_point(x + i, y + j, c);
 		}

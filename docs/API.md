@@ -812,14 +812,13 @@ Loads a spritesheet to memory as saved by `Spritesheet:save`
 1. `spritesheet` - Spritesheet object
 
 ## `newSprites([width], [height], [count], [mask])`
-Loads a spritesheet to memory for blitting sprites to the screen. Formats supported are 24bit and 32bit BMP, sprites are indexed top left to bottom right as an atlas
+Creates an empty spritesheet in memory, with every pixel black, to be filled in with `Spritesheet:setPixel`
 
 **Parameters**
-1. `filename : string` - The path for the BMP on disk to be loaded
-2. `width : number` - The width of each individual sprite, defaults to 16
-3. `height : number` - The height of each individual sprite, defaults to 16
-4. `height : number` - The number of sprites in the sheet, defaults to 1
-5. `mask : number` - The [`color`](#colors---color-functions-and-constants) to be used as transparent pixels for the sprites. Defaults to `RGB(255, 0, 255)`
+1. `width : number` - The width of each individual sprite, defaults to 16
+2. `height : number` - The height of each individual sprite, defaults to 16
+3. `count : number` - The number of sprites in the sheet, 1 to 255, defaults to 1
+4. `mask : number` - The [`color`](#colors---color-functions-and-constants) to be used as transparent pixels for the sprites. Defaults to `RGB(255, 0, 255)`
 
 **Returns**
 1. `spritesheet` - Spritesheet object

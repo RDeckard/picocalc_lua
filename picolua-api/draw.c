@@ -18,9 +18,41 @@ static inline Spritesheet* l_checksprite(lua_State *L, int n) {
 
 Spritesheet* l_newsprite(lua_State *L) {
 	Spritesheet* sprite = lua_newuserdata(L, sizeof(Spritesheet));
+	// with no bitmap yet, so that the collector has nothing to free if filling the sheet in fails
+	memset(sprite, 0, sizeof(Spritesheet));
 	luaL_getmetatable(L, spritesheet);
 	lua_setmetatable(L, -2);
 	return sprite;
+}
+
+// a sheet whose bitmap is still there, which close and the collector take away
+static Spritesheet* l_usablesprite(lua_State *L, int n) {
+	Spritesheet* sprite = l_checksprite(L, n);
+	if (!sprite->bitmap) luaL_error(L, "attempt to use a closed sprite sheet");
+	return sprite;
+}
+
+// Sets the sheet's sizes and makes its bitmap. Returns NULL, or the reason it could not.
+static const char* sprite_alloc(Spritesheet* sprite, lua_Integer width, lua_Integer height, lua_Integer count) {
+	if (width < 1 || width > INT16_MAX || height < 1 || height > INT16_MAX) return "sprite size out of range";
+	if (count < 1 || count > UINT8_MAX) return "a sprite sheet holds 1 to 255 sprites";
+	// in 64 bits, as the largest sizes allowed multiply to more than 32 bits hold
+	uint64_t bytes = (uint64_t)width * height * count * sizeof(Color);
+	if (bytes > INT32_MAX) return "failed to allocate space for bitmap";
+	sprite->bitmap = (Color*)malloc(bytes);
+	if (!sprite->bitmap) return "failed to allocate space for bitmap";
+	sprite->width = width;
+	sprite->height = height;
+	sprite->count = count;
+	return NULL;
+}
+
+// the place in the bitmap of a pixel, with each of the three numbers wrapped into its range
+static int sprite_pixel(Spritesheet* sprite, lua_Integer x, lua_Integer y, lua_Integer id) {
+	x = (x % sprite->width + sprite->width) % sprite->width;
+	y = (y % sprite->height + sprite->height) % sprite->height;
+	id = (id % sprite->count + sprite->count) % sprite->count;
+	return x + y * sprite->width + id * sprite->width * sprite->height;
 }
 
 static int l_draw_text(lua_State* L) {
@@ -301,30 +333,32 @@ static int l_draw_load_spritesheet_bmp(lua_State* L) {
 		return luaL_error(L, "invalid or unsupported BMP format");
 	}
 
+	// a height below zero is an image stored top row first, which this does not read
+	if (ih.width < 1 || ih.width > INT16_MAX || ih.height < 1 || ih.height > INT16_MAX) {
+		f_close(&file);
+		return luaL_error(L, "invalid or unsupported BMP format");
+	}
+
 	if (spr_width == 0) spr_width = ih.width;
 	if (spr_height == 0) spr_height = ih.height;
 
-	if (ih.width % spr_width != 0 || ih.height % spr_height != 0) {
+	if (spr_width < 1 || spr_height < 1 || ih.width % spr_width != 0 || ih.height % spr_height != 0) {
 		f_close(&file);
 		return luaL_error(L, "image size is not a multiple of sprite size");
 	}
 
 	Spritesheet* sprite = l_newsprite(L);
-	sprite->width = spr_width;
-	sprite->height = spr_height;
-	sprite->count = (ih.width * ih.height) / (spr_width * spr_height);
 	sprite->mask = spr_mask;
-	sprite->bitmap = (Color*)malloc(ih.width * ih.height * sizeof(Color));
-
-	if (!sprite->bitmap) {
+	const char* problem = sprite_alloc(sprite, spr_width, spr_height, (ih.width / spr_width) * (ih.height / spr_height));
+	if (problem) {
 		f_close(&file);
-		return luaL_error(L, "failed to allocate space for bitmap");
+		return luaL_error(L, problem);
 	}
 
 	int pix_bytes = ih.bitPix / 8;
 	int atlas_width = ih.width / sprite->width; // width of bmp in sprites
-	int padding_bytes = 0;
-	if (pix_bytes == 3) padding_bytes = 4 - (ih.width % 4);
+	// each row of the file is filled out to a multiple of four bytes
+	int padding_bytes = (4 - (ih.width * pix_bytes) % 4) % 4;
 	u8 b, g, r;
 	int bmp_x, bmp_y;
 	for (int i = 0; i < sprite->count; i++) {
@@ -356,51 +390,50 @@ static int l_draw_load_spritesheet(lua_State* L) {
 	if (res != FR_OK) return luaL_error(L, fs_error_strings[res]);
 	
 	Spritesheet* sprite = l_newsprite(L);
-	
-	res = f_read(&file, &sprite->width, sizeof(sprite->width), NULL);
+
+	// the sizes are checked before they reach the sheet, as the file may hold anything
+	i16 width = 0, height = 0;
+	u8 count = 0;
+	UINT got = 0;
+	res = f_read(&file, &width, sizeof(width), &got);
 	if (res != FR_OK) { f_close(&file); return luaL_error(L, fs_error_strings[res]); }
-	res = f_read(&file, &sprite->height, sizeof(sprite->height), NULL);
+	res = f_read(&file, &height, sizeof(height), &got);
 	if (res != FR_OK) { f_close(&file); return luaL_error(L, fs_error_strings[res]); }
-	res = f_read(&file, &sprite->count, sizeof(sprite->count), NULL);
+	res = f_read(&file, &count, sizeof(count), &got);
 	if (res != FR_OK) { f_close(&file); return luaL_error(L, fs_error_strings[res]); }
-	res = f_read(&file, &sprite->mask, sizeof(sprite->mask), NULL);
+	res = f_read(&file, &sprite->mask, sizeof(sprite->mask), &got);
 	if (res != FR_OK) { f_close(&file); return luaL_error(L, fs_error_strings[res]); }
 
-	int bitmap_size = sprite->width * sprite->height * sprite->count * sizeof(Color);
-	sprite->bitmap = (Color*)malloc(bitmap_size);
-	if (!sprite->bitmap) { f_close(&file); return luaL_error(L, "failed to allocate space for bitmap"); }
-	res = f_read(&file, sprite->bitmap, bitmap_size, NULL);
-	if (res != FR_OK) { f_close(&file); return luaL_error(L, fs_error_strings[res]); }
+	const char* problem = sprite_alloc(sprite, width, height, count);
+	if (problem) { f_close(&file); return luaL_error(L, problem); }
 
+	UINT bitmap_size = sprite->width * sprite->height * sprite->count * sizeof(Color);
+	res = f_read(&file, sprite->bitmap, bitmap_size, &got);
 	f_close(&file);
+	if (res != FR_OK) return luaL_error(L, fs_error_strings[res]);
+	if (got != bitmap_size) return luaL_error(L, "sprite file is shorter than its sizes say");
 
 	return 1;
 }
 
 static int l_draw_new_spritesheet(lua_State* L) {
-	const char* filename = luaL_checkstring(L, 1);
-	int spr_width = luaL_optinteger(L, 2, 16);
-	int spr_height = luaL_optinteger(L, 3, 16);
-	int spr_count = luaL_optinteger(L, 4, 1);
-	Color spr_mask = luaL_optinteger(L, 5, RGB(255, 0, 255));
+	lua_Integer spr_width = luaL_optinteger(L, 1, 16);
+	lua_Integer spr_height = luaL_optinteger(L, 2, 16);
+	lua_Integer spr_count = luaL_optinteger(L, 3, 1);
+	Color spr_mask = luaL_optinteger(L, 4, RGB(255, 0, 255));
 		
 	Spritesheet* sprite = l_newsprite(L);
-	
-	sprite->width = spr_width;
-	sprite->height = spr_height;
-	sprite->count = spr_count;
 	sprite->mask = spr_mask;
 
-	int bitmap_size = sprite->width * sprite->height * sprite->count * sizeof(Color);
-	sprite->bitmap = (Color*)malloc(bitmap_size);
-	if (!sprite->bitmap) return luaL_error(L, "failed to allocate space for bitmap");
-	memset(sprite->bitmap, 0, bitmap_size);
+	const char* problem = sprite_alloc(sprite, spr_width, spr_height, spr_count);
+	if (problem) return luaL_error(L, problem);
+	memset(sprite->bitmap, 0, sprite->width * sprite->height * sprite->count * sizeof(Color));
 
 	return 1;
 }
 
 static int l_draw_sprite_save(lua_State* L) {
-	Spritesheet* sprite = l_checksprite(L, 1);
+	Spritesheet* sprite = l_usablesprite(L, 1);
 	const char* filename = luaL_checkstring(L, 2);
 	FIL file;
 
@@ -450,31 +483,23 @@ static int l_draw_sprite_setmask(lua_State* L) {
 }
 
 static int l_draw_sprite_getpixel(lua_State* L) {
-	Spritesheet* sprite = l_checksprite(L, 1);
-	i16 x = luaL_checkinteger(L, 2);
-	i16 y = luaL_checkinteger(L, 3);
-	u8 spriteid = luaL_optinteger(L, 4, 0);
+	Spritesheet* sprite = l_usablesprite(L, 1);
+	lua_Integer x = luaL_checkinteger(L, 2);
+	lua_Integer y = luaL_checkinteger(L, 3);
+	lua_Integer spriteid = luaL_optinteger(L, 4, 0);
 
-	x = x % sprite->width;
-	y = y % sprite->height;
-	spriteid % sprite->count;
-
-	lua_pushinteger(L, sprite->bitmap[(x + y * sprite->width) + (spriteid * sprite->width * sprite->height)]);
+	lua_pushinteger(L, sprite->bitmap[sprite_pixel(sprite, x, y, spriteid)]);
 	return 1;
 }
 
 static int l_draw_sprite_setpixel(lua_State* L) {
-	Spritesheet* sprite = l_checksprite(L, 1);
-	i16 x = luaL_checkinteger(L, 2);
-	i16 y = luaL_checkinteger(L, 3);
+	Spritesheet* sprite = l_usablesprite(L, 1);
+	lua_Integer x = luaL_checkinteger(L, 2);
+	lua_Integer y = luaL_checkinteger(L, 3);
 	Color color = luaL_checkinteger(L, 4);
-	u8 spriteid = luaL_optinteger(L, 5, 0);
+	lua_Integer spriteid = luaL_optinteger(L, 5, 0);
 
-	x = x % sprite->width;
-	y = y % sprite->height;
-	spriteid % sprite->count;
-
-	sprite->bitmap[(x + y * sprite->width) + (spriteid * sprite->width * sprite->height)] = color;
+	sprite->bitmap[sprite_pixel(sprite, x, y, spriteid)] = color;
 	return 0;
 }
 
@@ -488,7 +513,7 @@ static int l_draw_free_spritesheet(lua_State* L) {
 }
 
 static int l_draw_sprite_blit(lua_State* L) {
-	Spritesheet* sprite = l_checksprite(L, 1);
+	Spritesheet* sprite = l_usablesprite(L, 1);
 	i16 x = luaL_checkinteger(L, 2);
 	i16 y = luaL_checkinteger(L, 3);
 	u8 spriteid = luaL_optinteger(L, 4, 0);
