@@ -79,8 +79,15 @@ static int l_bootsel(lua_State *L) {
 	return 0;
 }
 
+// a pin number the chip does not have would be written to memory that is not a pin's
+static int check_pin(lua_State *L) {
+	lua_Integer pin = luaL_checkinteger(L, 1);
+	luaL_argcheck(L, pin >= 0 && pin < NUM_BANK0_GPIOS, 1, "no such pin");
+	return (int)pin;
+}
+
 static int l_set_output(lua_State *L) {
-	int pin = lua_tointeger(L, 1);
+	int pin = check_pin(L);
 	int output = lua_toboolean(L, 2);
 
 	gpio_init(pin);
@@ -89,7 +96,7 @@ static int l_set_output(lua_State *L) {
 }
 
 static int l_set_pin(lua_State *L) {
-	int pin = lua_tointeger(L, 1);
+	int pin = check_pin(L);
 	int state = lua_toboolean(L, 2);
 
 	gpio_put(pin, state == 1);
@@ -97,7 +104,7 @@ static int l_set_pin(lua_State *L) {
 }
 
 static int l_get_pin(lua_State *L) {
-	int pin = lua_tointeger(L, 1);
+	int pin = check_pin(L);
 	int state = gpio_get(pin);
 
 	lua_pushboolean(L, state);
