@@ -18,9 +18,15 @@ void handle_multicore_fifo() {
 }
 
 void multicore_fifo_push_string(const char* source, size_t len) {
-	char* dest = strndup(source, len);
+	// every byte is copied, as the receiver draws len of them whatever they are
+	char* dest = malloc(len + 1);
 	// the receiver always takes two words, so a failed copy goes as an empty string
-	if (!dest) len = 0;
+	if (dest) {
+		memcpy(dest, source, len);
+		dest[len] = '\0';
+	} else {
+		len = 0;
+	}
 	multicore_fifo_push_blocking_inline(len);
 	multicore_fifo_push_blocking_inline((uint32_t)dest);
 }
