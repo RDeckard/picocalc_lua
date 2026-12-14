@@ -1,4 +1,4 @@
--- Shows which bots in sd_files/lua/botwarz/bots go over an instruction limit of each of several sizes,
+-- Shows which bots in sd_files/lua/apps/botwarz/bots go over an instruction limit of each of several sizes,
 -- and how low each bot's energy falls, by playing every pairing:
 --
 --   lua5.4 tools/botwarz/limits.lua

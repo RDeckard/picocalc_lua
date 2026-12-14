@@ -10,7 +10,7 @@
 -- let the terminal wrap and scroll.
 local sdroot, story, script, workdir = arg[1], arg[2], arg[3], arg[4] or "."
 
-package.path = sdroot .. "/?.lua;" .. package.path
+package.path = sdroot .. "/lua/modules/?.lua;" .. sdroot .. "/lua/apps/?.lua;" .. package.path
 
 local W, H = tonumber(os.getenv("COLS") or 53), tonumber(os.getenv("ROWS") or 40)
 local grid, attr = {}, {}
@@ -143,14 +143,14 @@ function loadfile(path, ...) return host_loadfile(sdroot .. path, ...) end
 math.randomseed(42)
 if os.getenv("TRACE") then
   local log = assert(io.open(os.getenv("TRACE"), "w"))
-  local zio = require("lua/zmachine/io")
+  local zio = require("zmachine.io")
   local print_fn = zio.print
   zio.print = function(text) log:write(text); log:flush(); return print_fn(text) end
   local read_line = zio.read_line
   zio.read_line = function(...) local r = read_line(...); log:write("[" .. r .. "]\n"); return r end
 end
 
-local zm = require("lua/zmachine/init")
+local zm = require("zmachine.init")
 local ok, res, err = pcall(zm.run, story)
 if ok and res then dump("game ended")
 elseif ok and err ~= Stop then print("zmachine.run failed: " .. tostring(err))

@@ -131,7 +131,7 @@ local stripped = 0
 load = function(code, name, mode, ...)
     -- an explicit nil for env would become the chunk's _ENV
     local f, err = real_load(code, name, mode, ...)
-    local short = f and type(name) == "string" and name:match("^=lua/botwarz/(%w+)$")
+    local short = f and type(name) == "string" and name:match("^=lua/apps/botwarz/(%w+)$")
     if not short then return f, err end
     stripped = stripped + 1
     return function(...)
@@ -226,7 +226,7 @@ end
 local t0 = real_clock()
 local real_print = print
 if opts.quiet then print = function(...) end end
-local ok, err = pcall(dofile, SD .. "/lua/botwarz/main.lua")
+local ok, err = pcall(dofile, SD .. "/lua/apps/botwarz/main.lua")
 print = real_print
 os.clock = real_clock
 loadfile = real_loadfile

@@ -22,7 +22,7 @@ fi
 
 if [ "$2" != prompt ]; then
     cp -r "$here/card" "$work/card"
-    echo 'local ok, err = xpcall(dofile, debug.traceback, "lua/fwmeasure.lua") if not ok then print(err) end' > "$work/card/main.lua"
+    echo 'local ok, err = xpcall(dofile, debug.traceback, "lua/fwmeasure.lua") if not ok then print(err) end' > "$work/card/lua/main.lua"
     printf 'wait %s\n' "${WAIT_MS:-150000}" > "$work/lua.pcs"
     OVERLAY="$work/card" PULL=/fwmeasure.txt "$here/../sim/run.sh" "$1" "$work/lua.pcs" "$work" || true
     cat "$work/fwmeasure.txt" 2>/dev/null || echo "no figures from fwmeasure.lua"

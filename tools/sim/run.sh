@@ -46,7 +46,7 @@ else
     # tracked and untracked files but nothing .gitignore lists, so no credentials or per-device state
     (cd "$repo/sd_files" && git ls-files -co --exclude-standard | tar -cf - -T -) | tar -xf - -C "$work/card"
 fi
-rm -f "$work/card/lua/wifi.conf"
+rm -f "$work/card/lua/conf/wifi.conf" "$work/card/lua/wifi.conf"
 cp -r "$here/card"/. "$work/card/"
 [ -n "$OVERLAY" ] && cp -r "$OVERLAY"/. "$work/card/"
 "$MKCARD" "$work/card.img" -s 64 "$work/card" >/dev/null

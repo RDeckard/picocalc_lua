@@ -194,7 +194,7 @@ case("two datagrams answered before either is read", function()
 end)
 
 case("HTTP request with a body four times the send buffer", function()
-  local http = require("lua/modules/http")
+  local http = require("http")
   local line, sum = {}, 0
   for i = 1, 90 do
     line[i] = string.char(32 + i)

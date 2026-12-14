@@ -63,9 +63,9 @@ local function codecost(path)
   P(fmt("%-34s lua %6d / %6d  heap %6d / %6d  dump %6d / %6d", path, a - b, a2 - b2, hb - ha, hb2 - ha2, plain, stripped))
   g = nil
 end
-for _, p in ipairs { "shell.lua", "lua/shell/modules/readline.lua", "lua/mesh.lua", "lua/modules/mesh/client.lua",
-    "lua/modules/mesh/ui.lua", "lua/zmachine/vm.lua", "lua/asteroids.lua", "lua/modules/http.lua",
-    "lua/modules/json.lua", "lua/shell/commands/update.lua" } do
+for _, p in ipairs { "lua/shell.lua", "lua/modules/readline.lua", "lua/apps/mesh/main.lua", "lua/apps/mesh/client.lua",
+    "lua/apps/mesh/ui.lua", "lua/apps/zmachine/vm.lua", "lua/apps/asteroids/main.lua", "lua/modules/http.lua",
+    "lua/modules/json.lua", "lua/apps/update/command.lua" } do
   if fs.exists(p) then codecost(p) else P(p .. " missing") end
 end
 

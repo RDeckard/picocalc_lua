@@ -218,12 +218,12 @@ function keys.poll()
 end
 
 -- the client's own loader, without the stripping
-package.loaded["lua/modules/stripped"] = {
+package.loaded["stripped"] = {
   load = function(path) return assert(loadfile(root .. path)) end,
   require = function(name)
     local mod = package.loaded[name]
     if mod == nil then
-      mod = assert(loadfile(root .. "/" .. name .. ".lua"))()
+      mod = assert(loadfile(root .. "/lua/apps/" .. name:gsub("%.", "/") .. ".lua"))()
       package.loaded[name] = mod
     end
     return mod
@@ -231,6 +231,6 @@ package.loaded["lua/modules/stripped"] = {
 }
 
 time_zone = 0
-local ok, err = pcall(assert(loadfile(root .. "/lua/mesh.lua")))
+local ok, err = pcall(assert(loadfile(root .. "/lua/apps/mesh/main.lua")))
 snap("end, after " .. turns .. " turns and " .. sent_frames .. " frames sent")
 if not ok then say("ERROR: %s", tostring(err)) os.exit(1) end

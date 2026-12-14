@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # A stand-in for a MeshCore companion radio: speaks enough of its TCP protocol for the PicoCalc's mesh
-# client (sd_files/lua/mesh.lua) to connect, sync the time and load contacts, channels and queued messages.
+# client (sd_files/lua/apps/mesh/main.lua) to connect, sync the time and load contacts, channels and queued messages.
 #
 #   tools/mesh/fakenode.py PORT CONTACTS [MESSAGES]
 #

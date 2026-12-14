@@ -32,11 +32,11 @@ term = setmetatable({
   getBackgroundColor = function() return "black" end,
 }, { __index = function() return function() end end })
 
-local modules = here .. "/../../sd_files/lua/modules/mesh/"
+local modules = here .. "/../../sd_files/lua/apps/mesh/"
 local Client = assert(loadfile(modules .. "client.lua"))()
 local UI = assert(loadfile(modules .. "ui.lua"))()
 local monitor = assert(loadfile(modules .. "monitor.lua"))()
-package.loaded["lua/modules/mesh/emoji"] = assert(loadfile(modules .. "emoji.lua"))()
+package.loaded["mesh.emoji"] = assert(loadfile(modules .. "emoji.lua"))()
 
 local function pubkey(i) return string.rep(string.char(i % 256, i // 256), 16) end
 local function contact_packet(code, i, name, ctype, lastmod)

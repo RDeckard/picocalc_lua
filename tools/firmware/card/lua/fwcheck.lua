@@ -390,7 +390,7 @@ case("tail of a file shorter than its window", function()
   sample()
   local lines, real_print = {}, print
   print = function(s) lines[#lines + 1] = s end
-  local ok, err = pcall(function() dofile("/lua/shell/commands/tail.lua").run({ v = { SAMPLE } }) end)
+  local ok, err = pcall(function() dofile("/lua/commands/tail.lua").run({ v = { SAMPLE } }) end)
   print = real_print
   fs.delete(SAMPLE)
   assert(ok, err)
@@ -400,9 +400,9 @@ end)
 case("copy", function()
   local COPY = "/fwcheck.cpy"
   if fs.exists(COPY) then fs.delete(COPY) end
-  fs.copy("/shell.lua", COPY)
+  fs.copy("/lua/shell.lua", COPY)
   local least = sys.stackFree()
-  local a, b = fs.open("/shell.lua", "r"), fs.open(COPY, "r")
+  local a, b = fs.open("/lua/shell.lua", "r"), fs.open(COPY, "r")
   local same, size = true, 0
   while same do
     local x, y = a:read(4096), b:read(4096)
@@ -413,8 +413,8 @@ case("copy", function()
   a:close()
   b:close()
   assert(same, "the copy differs from the file")
-  assert(size == fs.getSize("/shell.lua"), "compared " .. size .. " bytes")
-  assert(not pcall(fs.copy, "/shell.lua", COPY), "copying onto a file that exists did not fail")
+  assert(size == fs.getSize("/lua/shell.lua"), "compared " .. size .. " bytes")
+  assert(not pcall(fs.copy, "/lua/shell.lua", COPY), "copying onto a file that exists did not fail")
   assert(fs.getSize(COPY) == size, "the refused copy changed its target")
   assert(not pcall(fs.copy, "/fwcheck.nothere", "/fwcheck.cp2"))
   assert(not fs.exists("/fwcheck.cp2"))
