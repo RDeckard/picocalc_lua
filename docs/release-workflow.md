@@ -2,13 +2,13 @@
 
 `.github/workflows/release.yml` turns a tag into a staged release. When a
 tag matching `v*` is pushed (or the workflow is started by hand for an
-existing tag) a job builds `picolua-<board>-<tag>.uf2` for all five boards
+existing tag) a job builds `picolua-<board>-<tag>.uf2` for all four boards
 with `build.sh`, packs the SD-card files with `make-sd-archive.sh`, writes
 `SHA256SUMS.txt`, and creates a **draft** release with those assets and the
 commit list since the previous tag as notes. Nothing is public until the
 draft is reviewed and published on GitHub.
 
-`.github/workflows/build.yml` runs the same five builds for every push to
+`.github/workflows/build.yml` runs the same four builds for every push to
 `main` and every pull request and keeps the UF2s as the run's artifacts,
 so a broken build shows up before a tag is cut.
 
@@ -38,7 +38,7 @@ uses it as the UF2 suffix when no version is given, and
 the version is just choosing the next `vX.Y.Z` tag.
 
 The run appears under the repository's Actions tab. When it finishes, the
-Releases page lists a draft `v0.1.0` with the five UF2 files,
+Releases page lists a draft `v0.1.0` with the four UF2 files,
 `sd_files-v0.1.0.tar.gz` and `SHA256SUMS.txt`. Edit the notes if needed and
 publish. To rebuild the same tag, delete the draft first: the workflow
 refuses to create a second release for a tag.
