@@ -16,7 +16,7 @@ end
 function M.require(name)
   local mod = package.loaded[name]
   if mod == nil then
-    mod = M.load("/" .. name .. ".lua")()
+    mod = M.load(assert(package.searchpath(name, package.path)))()
     if mod == nil then mod = true end
     -- kept where require keeps its own, so that neither loads what the other has
     package.loaded[name] = mod

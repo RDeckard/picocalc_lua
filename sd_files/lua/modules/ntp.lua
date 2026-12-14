@@ -13,7 +13,7 @@
     os.time() + _G.epoch_boot
 
   Usage:
-    local ntp = require("lua/modules/ntp")
+    local ntp = require("ntp")
     local epoch = ntp.sync()            -- uses default server
     local epoch = ntp.sync("time.google.com")
     local epoch = ntp.time()            -- current epoch (no network)

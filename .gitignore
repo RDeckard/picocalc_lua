@@ -10,3 +10,8 @@
 /sd_files/lua/shell/commands.tar.gz
 /sd_files/lua/botwarz/debug.log
 /sd_files/screen[0-9][0-9][0-9].bmp
+/sd_files/lua/conf/wifi.conf
+/sd_files/lua/conf/update.conf
+/sd_files/lua/conf/asteroids.conf
+/sd_files/lua/var/
+/sd_files/lua/screenshots/
