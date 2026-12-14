@@ -54,6 +54,8 @@ A check that the firmware prints why `lua/main.lua` failed is by eye: run `tools
 
 `tools/layout/old-files.sh > sd_files/lua/apps/update/old-files.txt` lists every path a release has ever put on the card that the present layout no longer has. The one-time step that brings a card of v0.8.0 or earlier to the present layout (`sd_files/lua/apps/update/migrate.lua`) deletes those and moves what is left, which is the owner's own. Settings, history and screenshots are never listed. Run it again whenever that step should also clear a file that a release once shipped.
 
+`tools/layout/check.sh UF2 [PORT]` takes a card as the v0.8.0 tag has it, with made-up files standing for an owner's own (settings, history, a command, a bot, logs, a backup, a screenshot), through `update` and a restart in picocalc-sim, and checks that every file of the new release is there, that none of the old layout is left and that each of the owner's files is at its new place. The release it installs is this tree's card files, served from this machine. Run it with a v0.8.0 firmware and with the present one after any change to the layout, to `migrate.lua` or to the updater.
+
 ## sim
 
 For picocalc-sim, expected in `picocalc_sim` beside this repository.
