@@ -11,6 +11,14 @@ for _, dir in ipairs({"/lua/conf", "/lua/var", "/lua/var/log", "/lua/screenshots
   if not fs.exists(dir) then fs.makeDir(dir) end
 end
 
+-- /shell.lua is where releases up to v0.8.0 kept the shell: the card still has their files
+if fs.exists("/shell.lua") then
+  local ok, err = pcall(dofile, "/lua/apps/update/migrate.lua")
+  if not ok then
+    term.write("\27[91mThe old files could not be moved:\27[97m " .. tostring(err) .. "\n")
+  end
+end
+
 -- load user config into _G
 local conf_path = "/lua/conf/picolua.conf"
 if fs.exists(conf_path) then
