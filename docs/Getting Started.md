@@ -10,8 +10,29 @@ Alternatively, it's recommended to install [a UF2 bootloader](https://github.com
 
 If an SD card is present and able to be mounted, PicoCalc Lua will try to access the following files at boot:
 
-* `default.fnt`: to automatically set a custom terminal font before startup
-* `main.lua`: to run as soon as the Lua machine is initialized, useful for loading modules or setting default values
+* `lua/fonts/default.fnt`: to automatically set a custom terminal font before startup
+* `lua/main.lua`: to run as soon as the Lua machine is initialized, useful for loading modules or setting default values
+
+When one of them is missing, the file of the same name at the card's root is used instead, which is where releases up to v0.8.0 kept them.
+
+## Files on the SD card
+
+Everything this project puts on the card is under `/lua`, apart from a two-line `/main.lua` that firmware up to v0.8.0 needs in order to find `/lua/main.lua`.
+
+| Path | What is there |
+|---|---|
+| `/lua/main.lua`, `/lua/shell.lua` | The startup script and the shell |
+| `/lua/commands/` | Shell commands that are one file each. A `.lua` file of your own placed here becomes a command |
+| `/lua/apps/NAME/` | A program made of several files, or with data of its own. Its `command.lua` is what the shell runs for it |
+| `/lua/modules/` | Code shared between programs, loaded by name: `require("http")` |
+| `/lua/conf/` | Settings: `picolua.conf`, `wifi.conf`, `wx.conf`, `update.conf` and those of the games. No release or update writes here |
+| `/lua/var/` | What programs write as they run: the shell's history, logs in `log/`, the updater's backups in `backup/` |
+| `/lua/screenshots/` | Pictures taken with the `ss` command or the screenshot key |
+| `/lua/fonts/`, `/lua/examples/`, `/lua/docs/` | Terminal fonts, short test scripts and the shell's help text |
+
+Code that belongs to one program is loaded through that program's directory: `require("mesh.ui")` is `/lua/apps/mesh/ui.lua`.
+
+A card set up by v0.8.0 or earlier is brought to this layout the first time it starts after `update` has installed a later release. Shipped files of the old layout are deleted, settings, history, logs and backups are moved to the places above, and files of your own that were in a directory that no longer exists are moved to the directory that replaced it.
 
 ## Running programs
 
@@ -21,12 +42,12 @@ To run a program, you can simply use `dofile` pointing at a valid file in your S
 dofile("script.lua")
 ```
 
-To run some of the demos included in `sd_files`:
+The programs included in `sd_files` are commands in the shell (`asteroids`, `mandelbrot`, `bubble`; `help` lists them). From the Lua prompt:
 
 ```lua
-dofile("lua/mandelbrot.lua")
-dofile("lua/bubble.lua")
-dofile("lua/asteroids.lua")
+dofile("lua/apps/mandelbrot/main.lua")
+dofile("lua/apps/bubble/main.lua")
+dofile("lua/apps/asteroids/main.lua")
 ```
 
 Once you are ready to write your own progams, see the [API reference](API.md) for an overview of the custom functions in PicoCalc Lua.
@@ -62,7 +83,7 @@ F1 writes the text to a file beside the original (`name.~tmp`) and renames it ov
 
 Previously PicoCalc Lua relied on bundling an editor orignally made for the [CC: Tweaked](https://github.com/cc-tweaked/CC-Tweaked) project due to its ease of portability for being written in Lua. However, this editor consumes too much RAM to be used on RP2040 devices and is only suitable for RP2350.
 
-The `main.lua` startup file included in `sd_files` has a commented out invocation to load this editor under the `ccedit` global function. If you enable it, you should see "Editor loaded" on your terminal at boot. In that case, you can start the editor like so:
+The `lua/main.lua` startup file included in `sd_files` has a commented out invocation to load this editor under the `ccedit` global function. If you enable it, you should see "Editor loaded" on your terminal at boot. In that case, you can start the editor like so:
 
 ```lua
 ccedit("filename")
@@ -78,7 +99,7 @@ You can convert any monospaced bitmap font to the GRASP format for use in PicoCa
 monobit-convert input.bdf to --format=grasp output.fnt
 ```
 
-Once you have converted and copied the font files to your SD card, you can load them either by renaming them to `default.fnt` on the root of your card, or like so in runtime:
+Once you have converted and copied the font files to your SD card, you can load them either by renaming them to `default.fnt` in `/lua/fonts` on your card, or like so in runtime:
 
 ```lua
 term.loadFont("output.fnt")

@@ -268,7 +268,7 @@ This keeps large buffers out of main heap entirely.
 
 | File | Purpose |
 |------|---------|
-| `sd_files/shell.lua` | cp command implementation (lines 658-726) |
+| `sd_files/lua/shell.lua` | cp command implementation (lines 658-726) |
 | `picolua-api/fs.c` | File system bindings, l_fs_read() (lines 67-84) |
 | `lwipopts.h` | lwIP memory configuration |
 | `picolua-api/sys.c` | Memory query functions |

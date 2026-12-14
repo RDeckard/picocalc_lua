@@ -13,8 +13,8 @@ update                 -- download and install
 ## Requirements
 
 - Wi-Fi connection (`wifi on`)
-- Optionally a config file at `/lua/shell/update_config.lua`; without one the built-in defaults are used
-- A `/version.txt` file on the SD card (shipped in the SD archive and rewritten after each update)
+- Optionally a config file at `/lua/conf/update.conf`; without one the built-in defaults are used
+- A `/lua/version.txt` file on the SD card (shipped in the SD archive and rewritten after each update)
 - Releases published on the configured git forge with tagged versions
 
 ## Configuration
@@ -22,8 +22,8 @@ update                 -- download and install
 The built-in defaults point at the GitHub repository this tree is published from. To change any of them, copy the example config and edit it. Every key is optional and a key left out keeps its default:
 
 ```
-cp /lua/shell/update_config.lua.example /lua/shell/update_config.lua
-edit /lua/shell/update_config.lua
+cp /lua/apps/update/update.conf.example /lua/conf/update.conf
+edit /lua/conf/update.conf
 ```
 
 The config file returns a Lua table:
@@ -58,13 +58,13 @@ return {
 
 Runs the full update flow:
 
-1. Reads the SD card files' version from `/version.txt` and the running firmware's from `sys.version`
+1. Reads the SD card files' version from `/lua/version.txt` and the running firmware's from `sys.version`
 2. Queries the forge for the latest published release
 3. Compares both versions with it (semver: `vX.Y.Z`)
 4. Offers whichever is behind: the SD card files, the firmware, or both
 5. If the SD card files are to be updated, checks that enough memory is free, and asks before going on if not
 6. If the SD card files are to be updated, creates a backup archive
-7. Downloads and extracts SD card files, then updates `/version.txt`
+7. Downloads and extracts SD card files, then updates `/lua/version.txt`
 8. Downloads firmware to the uf2-loader directory
 
 ### `update check`
@@ -95,23 +95,26 @@ A firmware that is already at the latest release is not offered. A firmware whos
 Before installing anything, the updater creates a tar archive of the current installation:
 
 ```
-/backup/backup-v0.1.0.tar
+/lua/var/backup/backup-v0.1.0.tar
 ```
 
 The backup includes:
-- `shell.lua` -- the main shell
-- `main.lua` -- the startup script
-- `lua/` -- all Lua modules, shell commands, and scripts
-- `cc/` -- ComputerCraft compatibility modules
-- `version.txt` -- the current version marker
+- `main.lua` and `lua/main.lua` -- the startup scripts
+- `lua/shell.lua` -- the shell
+- `lua/commands/`, `lua/apps/` and `lua/modules/` -- commands, programs and shared modules
+- `lua/fonts/`, `lua/examples/` and `lua/docs/`
+- `lua/conf/` -- settings
+- `lua/version.txt` -- the current version marker
+
+`lua/var/` (history, logs and the backups themselves) and `lua/screenshots/` are not backed up, and an update never writes to them.
 
 If the backup fails, the updater deletes the partial archive, warns and asks whether to continue without a backup.
 
 ### SD Card File Update
 
-The SD card files archive (e.g. `sd_files-v0.2.0.tar.gz`) is downloaded to a temporary file at the root of the SD card, then extracted in place. The tar extractor prompts before overwriting existing files -- type `a` at the first prompt to accept all overwrites.
+The SD card files archive (e.g. `sd_files-v0.2.0.tar.gz`) is downloaded to a temporary file in `/lua/var`, then extracted over the card's root. The tar extractor prompts before overwriting existing files -- type `a` at the first prompt to accept all overwrites.
 
-After extraction the temp file is deleted and `/version.txt` is updated to the new version. If the extraction fails the updater stops there: `/version.txt` keeps the old version, no firmware is downloaded, and running `update` again after a reboot repeats the whole update.
+After extraction the temp file is deleted and `/lua/version.txt` is updated to the new version. If the extraction fails the updater stops there: `/lua/version.txt` keeps the old version, no firmware is downloaded, and running `update` again after a reboot repeats the whole update.
 
 ### Firmware Update
 
@@ -150,14 +153,13 @@ Available:
 Update SD card files? [Y/n]: y
 Download firmware update? [Y/n]: y
 
-Backing up to /backup/backup-v0.1.0.tar...
-  shell.lua
+Backing up to /lua/var/backup/backup-v0.1.0.tar...
   main.lua
-  lua/
-  cc/
-  version.txt
-Created archive: 42 entries
-Backup created: /backup/backup-v0.1.0.tar
+  lua/main.lua
+  lua/shell.lua
+  ...
+Created archive: 130 entries
+Backup created: /lua/var/backup/backup-v0.1.0.tar
 
 Downloading sd_files-v0.2.0.tar.gz...
 Downloaded 48.2k
@@ -198,7 +200,7 @@ holding exactly the assets the updater expects:
 | `pimoroni_pico_plus2_w_rp2350` | `picolua-pim2w-v0.2.0.uf2` |
 
 plus `sd_files-v0.2.0.tar.gz`, made by `make-sd-archive.sh`, which carries a
-`version.txt` so a card installed from it reports its version. Devices see
+`lua/version.txt` so a card installed from it reports its version. Devices see
 the tag as soon as it is pushed, so publish the draft promptly or the update
 command will report a version it cannot download yet.
 
@@ -222,7 +224,7 @@ The release workflow then stages a draft release with the assets; publish it fro
 
 ## Troubleshooting
 
-**"Cannot load /lua/shell/update_config.lua"** -- The file has a syntax error or does not return a table. Fix it, or delete it to fall back to the built-in defaults.
+**"Cannot load /lua/conf/update.conf"** -- The file has a syntax error or does not return a table. Fix it, or delete it to fall back to the built-in defaults.
 
 **"Wi-Fi not connected"** -- Run `wifi on` first to connect.
 
@@ -232,17 +234,17 @@ The release workflow then stages a draft release with the assets; publish it fro
 
 **"Could not find the release's tag in the response"** -- The forge answered with something other than a release. It may require authentication; verify the repo is public.
 
-**"Already up to date"** -- The version in `/version.txt` and the running firmware both match or are newer than the latest tag. To force a re-install of the SD card files, edit `/version.txt` to an older version or delete it.
+**"Already up to date"** -- The version in `/lua/version.txt` and the running firmware both match or are newer than the latest tag. To force a re-install of the SD card files, edit `/lua/version.txt` to an older version or delete it.
 
 **"Firmware update available!" after installing it** -- The updater reads the version of the firmware that is running. Check the `Firmware:` line it prints; if that still shows the old version, the new `.uf2` was downloaded but not selected in the uf2-loader.
 
-**Backup fails** -- Check that there is enough free space on the SD card. The backup archives the entire `lua/` directory which can be several hundred KB.
+**Backup fails** -- Check that there is enough free space on the SD card. The backup holds every shipped file and the settings, several hundred KB in all.
 
 **"memory is low or fragmented"** -- The session has used too much of the heap for the update to be safe, usually after running other programs. Answer `n`, reboot and run `update` first thing.
 
 **"SD card files were not fully updated"** -- The extraction stopped, most often with `not enough memory`, and the card may hold a mix of old and new files. Reboot and run `update` again; it starts over and replaces every file.
 
-**Extraction issues** -- If the update archive has an unexpected directory structure, files may extract to the wrong location. The archive should contain paths relative to the SD card root (e.g. `shell.lua`, `lua/modules/http.lua`, not `/sd_files/shell.lua`).
+**Extraction issues** -- If the update archive has an unexpected directory structure, files may extract to the wrong location. The archive should contain paths relative to the SD card root (e.g. `lua/shell.lua`, `lua/modules/http.lua`, not `/sd_files/lua/shell.lua`).
 
 ## Memory Considerations
 
@@ -261,7 +263,7 @@ The update process is designed for the PicoCalc's constrained memory (~200KB tot
 If an update goes wrong, restore from the backup:
 
 ```
-tar x /backup/backup-v0.1.0.tar /
+tar x /lua/var/backup/backup-v0.1.0.tar /
 reload
 ```
 

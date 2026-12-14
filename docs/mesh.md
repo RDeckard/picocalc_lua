@@ -46,7 +46,7 @@ mesh -d 192.168.4.1 5555 session.log    -- debug mode with logging
 Or from Lua directly:
 
 ```lua
-dofile("lua/mesh.lua")
+dofile("lua/apps/mesh/main.lua")
 ```
 
 The client will auto-connect on launch and display the node name once the handshake completes.
@@ -200,7 +200,7 @@ mesh 192.168.4.1 5555 session.log
 mesh -d 192.168.4.1 5555 debug.log
 ```
 
-The log file is written to `lua/modules/mesh/<filename>` in append mode. All messages displayed on screen (chat messages, system messages, errors, debug output) are written to the log. When used with `-d`, the log captures all debug packet hex dumps as well.
+The log file is written to `lua/var/log/<filename>` in append mode. All messages displayed on screen (chat messages, system messages, errors, debug output) are written to the log. When used with `-d`, the log captures all debug packet hex dumps as well.
 
 ---
 

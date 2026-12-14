@@ -34,7 +34,7 @@ git push origin v0.1.0
 The tag is the only place the version lives. `version.cmake` embeds the
 output of `git describe` in the boot banner and `sys.version`, `build.sh`
 uses it as the UF2 suffix when no version is given, and
-`make-sd-archive.sh` writes it to the archive's `version.txt`, so bumping
+`make-sd-archive.sh` writes it to the archive's `lua/version.txt`, so bumping
 the version is just choosing the next `vX.Y.Z` tag.
 
 The run appears under the repository's Actions tab. When it finishes, the
@@ -59,7 +59,8 @@ fetch https://github.com/sg/picocalc_lua/releases/download/v0.1.0/sd_files-v0.1.
 tar x /sd_files.tar.gz
 ```
 
-`lua/wifi.conf` and the per-device configs are excluded by
+Everything under `lua/conf`, `lua/var` and `lua/screenshots` (Wi-Fi
+settings, per-device configs, history, logs) is excluded by
 `make-sd-archive.sh`, exactly as for a locally built archive.
 
 ## Development builds
