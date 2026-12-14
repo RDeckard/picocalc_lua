@@ -22,8 +22,9 @@
 #include <ldebug.h>
 
 #define PROMPT "lua> "
-#define STARTUP_FILE "main.lua"
-#define STARTUP_FONT "default.fnt"
+// the second of each pair is where the card files of v0.8.0 and earlier keep it
+static const char* const STARTUP_FILES[] = {"lua/main.lua", "main.lua"};
+static const char* const STARTUP_FONTS[] = {"lua/fonts/default.fnt", "default.fnt"};
 
 extern const char* GIT_DESC;
 lua_State *L;
@@ -77,8 +78,15 @@ bool sys_timer_callback(repeating_timer_t *rt) {
 	return true;
 }
 
+static const char* first_on_card(const char* const paths[2]) {
+	for (int i = 0; i < 2; i++) {
+		if (fs_exists(paths[i])) return paths[i];
+	}
+	return NULL;
+}
+
 static void handle_screenshot() {
-	char path[20];
+	char path[40];
 	int result = lcd_screenshot_auto(path, sizeof(path));
 	if (result == 0) {
 		printf("\x1b[93m[screenshot: %s]\x1b[m\n", path);
@@ -265,7 +273,8 @@ void lua_main() {
 	modules_register_wrappers(L);
 	int mounted = fs_mount();
 
-	if (mounted && fs_exists(STARTUP_FONT)) lcd_load_font(STARTUP_FONT);
+	const char* startup_font = mounted ? first_on_card(STARTUP_FONTS) : NULL;
+	if (startup_font) lcd_load_font(startup_font);
 
 	lua_bootscreen();
 
@@ -289,11 +298,12 @@ void lua_main() {
 		printf("\x1b[92mSD card mounted!\x1b[m\n");
 		if (!fs_crc_checked()) printf("\x1b[93mThis card refuses CRC checks, so reads are unchecked\x1b[m\n");
 
-		if (fs_exists(STARTUP_FILE)) {
+		const char* startup_file = first_on_card(STARTUP_FILES);
+		if (startup_file) {
 			lua_pre_script(L);
-			if (luaL_dofile(L, STARTUP_FILE) != LUA_OK) {
+			if (luaL_dofile(L, startup_file) != LUA_OK) {
 				const char *msg = lua_tostring(L, -1);
-				fprintf(stderr, "%s\n", msg ? msg : STARTUP_FILE " failed");
+				fprintf(stderr, "%s\n", msg ? msg : "the startup file failed");
 			}
 			lua_post_script(L);
 		}

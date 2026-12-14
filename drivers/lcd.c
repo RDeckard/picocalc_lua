@@ -708,13 +708,18 @@ int lcd_screenshot(const char* filename) {
 	return 0;
 }
 
-// Take screenshot with auto-generated filename (screen001.bmp, screen002.bmp, ...)
+#define SCREENSHOT_DIR "lua/screenshots"
+
+// Take screenshot with auto-generated filename (screen001.bmp, screen002.bmp, ...) in SCREENSHOT_DIR
 // Writes the chosen path into out_path (up to out_path_size bytes).
 // Returns: 0 success, -1 wrong mode, -2 file error, -3 write error, -4 no free filename
 int lcd_screenshot_auto(char* out_path, size_t out_path_size) {
 	FILINFO finfo;
+	// the card files make this directory at startup, but the key also works on a card without them
+	f_mkdir("lua");
+	f_mkdir(SCREENSHOT_DIR);
 	for (int i = 1; i <= 999; i++) {
-		snprintf(out_path, out_path_size, "screen%03d.bmp", i);
+		snprintf(out_path, out_path_size, SCREENSHOT_DIR "/screen%03d.bmp", i);
 		if (f_stat(out_path, &finfo) != FR_OK) {
 			// File doesn't exist — use this name
 			return lcd_screenshot(out_path);
