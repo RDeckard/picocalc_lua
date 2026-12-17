@@ -11,6 +11,7 @@
 
 #include "drivers/lcd.h"
 #include "drivers/term.h"
+#include "drivers/serial.h"
 #include "drivers/keyboard.h"
 #include "drivers/fs.h"
 #include "drivers/sound.h"
@@ -23,6 +24,7 @@
 #include "corelua.h"
 
 int main() {
+	serial_init();
 	lcd_init();
 	keyboard_init();
 	stdio_picocalc_init(); 

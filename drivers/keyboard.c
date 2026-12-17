@@ -7,6 +7,7 @@
 #include <hardware/i2c.h>
 
 #include "keyboard.h"
+#include "serial.h"
 
 #define KBD_MOD    i2c1
 #define KBD_SDA    6
@@ -151,8 +152,110 @@ static bool keyboard_check_special_keys(unsigned char state, unsigned char code)
 	return false;
 }
 
+// Keys typed on the serial console are taken from the port only as a program asks for one, so
+// that what is pasted waits where the far end can be told to pause.
+static input_event_t serial_events[2];
+static int serial_event_count;
+// a byte that ended an escape sequence it was not part of, still to be read as a key
+static int serial_unread = -1;
+// 0 outside an escape sequence, 1 after ESC, 2 after ESC [, 3 after ESC O
+static int serial_escape, serial_escape_number;
+static absolute_time_t serial_escape_time;
+static bool serial_after_cr;
+
+// how long after an ESC the rest of an arrow or function key's sequence may still arrive
+#define SERIAL_ESCAPE_MS 50
+
+// a byte gives a press and a release, as a key on the keyboard does
+static void serial_key(int modifiers, int code) {
+	serial_events[0] = (input_event_t){KEY_STATE_PRESSED, modifiers, code};
+	serial_events[1] = (input_event_t){KEY_STATE_RELEASED, modifiers, code};
+	serial_event_count = 2;
+}
+
+static void serial_byte(int c) {
+	static const short numbered[] = {0, KEY_HOME, KEY_INSERT, KEY_DELETE, KEY_END, KEY_PAGEUP, KEY_PAGEDOWN, KEY_HOME, KEY_END,
+		0, 0, KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, 0, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10};
+	if (serial_escape == 1) {
+		serial_escape = c == '[' ? 2 : c == 'O' ? 3 : 0;
+		serial_escape_number = 0;
+		if (serial_escape) return;
+		serial_key(0, KEY_ESC);
+		serial_unread = c;
+		return;
+	}
+	if (serial_escape == 2) {
+		if (c >= '0' && c <= '9') { serial_escape_number = serial_escape_number * 10 + c - '0'; return; }
+		if (c == ';') { serial_escape_number = 0; return; }
+		serial_escape = 0;
+		int code = 0;
+		switch (c) {
+			case 'A': code = KEY_UP; break;
+			case 'B': code = KEY_DOWN; break;
+			case 'C': code = KEY_RIGHT; break;
+			case 'D': code = KEY_LEFT; break;
+			case 'H': code = KEY_HOME; break;
+			case 'F': code = KEY_END; break;
+			case '~': if (serial_escape_number < (int)(sizeof(numbered) / sizeof(numbered[0]))) code = numbered[serial_escape_number]; break;
+		}
+		if (code) serial_key(0, code);
+		return;
+	}
+	if (serial_escape == 3) {
+		serial_escape = 0;
+		if (c >= 'P' && c <= 'S') serial_key(0, KEY_F1 + c - 'P');
+		else if (c == 'H') serial_key(0, KEY_HOME);
+		else if (c == 'F') serial_key(0, KEY_END);
+		return;
+	}
+	bool after_cr = serial_after_cr;
+	serial_after_cr = false;
+	if (c == 27) {
+		serial_escape = 1;
+		serial_escape_time = make_timeout_time_ms(SERIAL_ESCAPE_MS);
+	} else if (c == '\r') {
+		serial_key(0, KEY_ENTER);
+		serial_after_cr = true;
+	} else if (c == '\n') {
+		// the line feed of a CR LF pair belongs to the Enter its CR already gave
+		if (!after_cr) serial_key(0, KEY_ENTER);
+	} else if (c == 127 || c == '\b') {
+		serial_key(0, KEY_BACKSPACE);
+	} else if (c == '\t') {
+		serial_key(0, KEY_TAB);
+	} else if (c >= 1 && c <= 26) {
+		serial_key(MOD_CONTROL, 'a' + c - 1);
+	} else if (c >= 32 && c < 127) {
+		serial_key(0, c);
+	}
+}
+
+static bool serial_key_available(void) {
+	while (serial_event_count == 0) {
+		int c = serial_unread >= 0 ? serial_unread : serial_getc();
+		serial_unread = -1;
+		if (c < 0) {
+			// an ESC with nothing after it is the Esc key and not the start of an arrow key
+			if (serial_escape == 1 && time_reached(serial_escape_time)) {
+				serial_escape = 0;
+				serial_key(0, KEY_ESC);
+				continue;
+			}
+			return false;
+		}
+		serial_byte(c);
+	}
+	return true;
+}
+
 static bool on_keyboard_timer(repeating_timer_t *rt) {
 	if (restart_requested && time_reached(restart_deadline)) keyboard_restart();
+	serial_poll();
+	if (serial_interrupted() && interrupt_callback) interrupt_callback();
+	static bool serial_was_ready;
+	bool serial_ready = serial_rx_ready();
+	if (serial_ready && !serial_was_ready && key_available_callback) key_available_callback();
+	serial_was_ready = serial_ready;
 	unsigned short value = i2c_kbd_read_key();
 	if (value == 0) return true; // didn't get a i2c read, don't update anything
 	update_modifiers(value);
@@ -187,9 +290,11 @@ void keyboard_set_idle_callback(keyboard_callback_t callback) {
 }
 
 bool keyboard_key_available() {
-	return !queue_is_empty(&key_fifo);
+	return !queue_is_empty(&key_fifo) || serial_key_available();
 }
 
+// What was typed or pasted ahead on the serial console is kept for whatever reads next, as a
+// terminal keeps it, so only the keyboard's own keys are thrown away.
 void keyboard_flush() {
 	while (queue_try_remove(&key_fifo, NULL)) tight_loop_contents();
 }
@@ -199,20 +304,27 @@ unsigned char keyboard_getstate(unsigned char code) {
 }
 
 input_event_t keyboard_poll(bool peek) {
-	if (!keyboard_key_available()) return (input_event_t){0, 0, KEY_NONE};
 	input_event_t event;
-	if (peek) queue_peek_blocking(&key_fifo, &event);
-	else queue_remove_blocking(&key_fifo, &event);
+	if (peek ? queue_try_peek(&key_fifo, &event) : queue_try_remove(&key_fifo, &event)) return event;
+	if (!serial_key_available()) return (input_event_t){0, 0, KEY_NONE};
+	event = serial_events[0];
+	if (!peek) {
+		serial_events[0] = serial_events[1];
+		serial_event_count--;
+	}
 	return event;
 }
 
 input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 	input_event_t event;
 	while(true) {
+		// a program waiting here is one a Ctrl-C on the serial console cannot interrupt, so it gets it as a key
+		serial_ctrl_c_is_key(true);
 		while (!keyboard_key_available()) {
 			if (idle_callback) idle_callback();
 			tight_loop_contents();
 		}
+		serial_ctrl_c_is_key(false);
 
 		event = keyboard_poll(false);
 		if (!onlypressed || event.state == KEY_STATE_PRESSED) {

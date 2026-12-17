@@ -17,6 +17,7 @@ target_sources(drivers INTERFACE
 	keyboard.c
 	lcd.c
 	term.c
+	serial.c
 	draw.c
 	fs.c
 	sound.c
@@ -33,6 +34,7 @@ target_link_libraries(drivers INTERFACE
 	hardware_spi
 	hardware_pio
 	hardware_i2c
+	hardware_uart
 	rp2040-psram
 )
 

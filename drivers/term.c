@@ -8,6 +8,7 @@
 
 #include "lcd.h"
 #include "keyboard.h"
+#include "serial.h"
 
 stdio_driver_t stdio_picocalc;
 static void (*chars_available_callback)(void *) = NULL;
@@ -55,6 +56,15 @@ const static unsigned short palette[16] = {
 	RGB(255, 255, 255), // f white
 };
 
+int term_palette_index(u16 colour) {
+	for (int i = 0; i < 16; i++) if (palette[i] == colour) return i;
+	return -1;
+}
+
+u16 term_palette_colour(int index) {
+	return palette[index & 15];
+}
+
 enum {
 	AnsiNone,
 	AnsiEscape,
@@ -96,6 +106,15 @@ static int ansi_len_to_row(int len) {
 	return ansi.y + (len + ansi.x) / font.term_width;
 }
 
+// puts the serial terminal's cursor where this screen shows its own
+static void serial_sync(void) {
+	if (!serial_on() || font.term_width <= 0) return;
+	int row = ansi_len_to_row(ansi.len) - ansi.scroll;
+	if (row < 0) row = 0;
+	if (row >= font.term_height) row = font.term_height - 1;
+	serial_cursor(ansi_len_to_col(ansi.len), row);
+}
+
 // Shadow of every visible cell: direct LCD mode cannot read pixels back, so this is the only
 // way to erase the cursor without destroying the glyph underneath it.
 typedef struct __attribute__((packed)) {
@@ -123,8 +142,72 @@ static bool shadow_ready() {
 	shadow_cols = font.term_width;
 	shadow_rows = font.term_height;
 	shadow = malloc(sizeof(cell_t) * shadow_cols * shadow_rows);
-	if (shadow) shadow_blank(0, shadow_rows, 0);
+	if (shadow) {
+		shadow_blank(0, shadow_rows, 0);
+		// the serial terminal is sent only cells that differ from the shadow, so it starts as blank as the shadow
+		serial_clear();
+	}
 	return shadow != NULL;
+}
+
+// A space looks the same whatever its text colour is.
+static bool shadow_is(int col, int abs_row, u16 fg, u16 bg, char c) {
+	int row = abs_row - ansi.scroll;
+	if (!shadow_ready() || col < 0 || col >= shadow_cols || row < 0 || row >= shadow_rows) return false;
+	cell_t cell = shadow[row * shadow_cols + col];
+	return cell.c == c && cell.bg == bg && (c == ' ' || cell.fg == fg);
+}
+
+static void serial_put_cell(int col, int abs_row, u16 fg, u16 bg, char c) {
+	int row = abs_row - ansi.scroll;
+	if (!serial_on() || col < 0 || col >= font.term_width || row < 0 || row >= font.term_height) return;
+	if (shadow_is(col, abs_row, fg, bg, c)) serial_skip(col, row, bg, c);
+	else serial_cell(col, row, fg, bg, c);
+}
+
+// Blanks a row from a column on, on the serial terminal, and is called while the shadow still
+// holds what that terminal shows.
+static void serial_blank_span(int abs_row, int col_from) {
+	int row = abs_row - ansi.scroll;
+	if (!serial_on() || row < 0 || row >= font.term_height) return;
+	if (col_from < 0) col_from = 0;
+	bool plain = ansi.bg == palette[DEFAULT_BG];
+	if (!shadow_ready()) {
+		serial_erase(col_from, row, ansi.bg);
+		return;
+	}
+	cell_t* line = shadow + row * shadow_cols;
+	int first = -1, count = 0;
+	for (int col = col_from; col < shadow_cols; col++) {
+		if (line[col].c != ' ' || line[col].bg != ansi.bg) {
+			if (first < 0) first = col;
+			count++;
+		}
+	}
+	if (count == 0) return;
+	// an erase fills with the terminal program's own background, which only stands for this one when it is the default
+	if (plain && count > 4) {
+		serial_erase(first, row, ansi.bg);
+		return;
+	}
+	for (int col = first; col < shadow_cols; col++) {
+		if (line[col].c != ' ' || line[col].bg != ansi.bg) serial_cell(col, row, ansi.fg, ansi.bg, ' ');
+	}
+}
+
+void term_serial_repaint() {
+	if (!serial_on()) return;
+	serial_clear();
+	if (shadow_ready()) {
+		for (int row = 0; row < shadow_rows; row++) {
+			cell_t* line = shadow + row * shadow_cols;
+			for (int col = 0; col < shadow_cols; col++) {
+				if (line[col].c != ' ' || line[col].bg != palette[DEFAULT_BG]) serial_cell(col, row, line[col].fg, line[col].bg, line[col].c);
+			}
+		}
+	}
+	serial_show_cursor(ansi.cursor_enabled);
+	serial_sync();
 }
 
 static void shadow_set(int col, int abs_row, u16 fg, u16 bg, char c) {
@@ -171,6 +254,18 @@ void term_scroll(int lines) {
 			lcd_scroll(lines * font.glyph_height);
 		}
 		shadow_shift(scroll_delta);
+		if (scroll_delta > 0) {
+			serial_scroll(scroll_delta, font.term_height);
+			// the rows scrolled in are blank on the serial terminal, and here they have the background colour
+			if (ansi.bg != palette[DEFAULT_BG]) {
+				int from = scroll_delta < font.term_height ? font.term_height - scroll_delta : 0;
+				for (int row = from; row < font.term_height; row++) {
+					for (int col = 0; col < font.term_width; col++) serial_cell(col, row, ansi.fg, ansi.bg, ' ');
+				}
+			}
+		} else {
+			term_serial_repaint();
+		}
 	}
 }
 
@@ -179,9 +274,14 @@ void term_clear() {
 	lcd_clear();
 	lcd_scroll(0);
 	ansi.scroll = 0;
-	if (shadow_ready()) shadow_blank(0, shadow_rows, 0);
+	if (shadow_ready()) {
+		shadow_blank(0, shadow_rows, 0);
+		// the screen is cleared to black whatever the background colour is
+		for (int i = 0; i < shadow_rows * shadow_cols; i++) shadow[i].bg = palette[DEFAULT_BG];
+	}
 	// nothing is left on screen to erase, so the next blink simply draws at the new position
 	ansi.cursor_visible = false;
+	serial_clear();
 }
 
 static void term_draw_char(int x, int y, u16 fg, u16 bg, char c) {
@@ -200,15 +300,18 @@ static void term_erase_char(int x, int y, u16 bg) {
 
 static void term_put_cell(int col, int abs_row, u16 fg, u16 bg, char c) {
 	term_draw_char(col * font.glyph_width, abs_row * font.glyph_height, fg, bg, c);
+	serial_put_cell(col, abs_row, fg, bg, c);
 	shadow_set(col, abs_row, fg, bg, c);
 }
 
 static void term_blank_cell(int col, int abs_row, u16 bg) {
 	term_erase_char(col * font.glyph_width, abs_row * font.glyph_height, bg);
+	serial_put_cell(col, abs_row, ansi.fg, bg, ' ');
 	shadow_set(col, abs_row, ansi.fg, bg, ' ');
 }
 
 void term_erase_line(int y) {
+	serial_blank_span(y, 0);
 	shadow_blank_span(y, 0);
 	y = (y * font.glyph_height) % lcd_current_height;
 	lcd_fill(ansi.bg, 0, y, LCD_WIDTH, font.glyph_height);
@@ -217,6 +320,7 @@ void term_erase_line(int y) {
 }
 
 void term_erase_current_line() {
+	serial_blank_span(ansi.y, 0);
 	shadow_blank_span(ansi.y, 0);
 	int y = (ansi.y * font.glyph_height) % lcd_current_height;
 	lcd_fill(ansi.bg, 0, y, LCD_WIDTH, font.glyph_height);
@@ -225,6 +329,7 @@ void term_erase_current_line() {
 }
 
 void term_erase_from_cursor() {
+	serial_blank_span(ansi.y, ansi.x);
 	shadow_blank_span(ansi.y, ansi.x);
 	int x = ansi.x * font.glyph_width;
 	int y = (ansi.y * font.glyph_height) % lcd_current_height;
@@ -288,6 +393,8 @@ static bool on_cursor_timer(repeating_timer_t *rt) {
 }
 
 void term_cursor_service() {
+	// here and not where the cursor is turned on and off, as a line editor does both around every key it draws
+	serial_show_cursor(ansi.cursor_enabled);
 	if (!blink_pending) return;
 	blink_pending = false;
 	if (!ansi.cursor_enabled) return;
@@ -342,6 +449,7 @@ void term_set_pos(int x, int y) {
 	// (add scroll offset)
 	if (y >= 0 && y < font.term_height) ansi.y = y + ansi.scroll;
 	draw_cursor();
+	serial_sync();
 }
 
 u16 term_get_fg() {
@@ -510,6 +618,7 @@ void stdio_picocalc_out_chars(const char *buf, int length) {
 		buf++;
 		length--;
 	}
+	serial_sync();
 }
 
 static int stdio_picocalc_in_chars(char *buf, int length) {
@@ -597,9 +706,9 @@ int term_readline(const char* prompt, char* buffer, int max_length, history_t* h
 				buffer[size] = '\0';
 				ansi.x += size % font.term_width;
 				ansi.y += size / font.term_width;
+				ansi.len = 0;
 				stdio_picocalc_out_chars("\n", 1);
 				if (history) history_save(history, 0, buffer, size);
-				ansi.len = 0;
 				term_set_blinking_cursor(cursor_was_enabled);
 				return size;
 			} else if (history && event.code == KEY_UP && history->current < 31 && history->buffer[history->current + 1] != NULL) {
@@ -649,6 +758,7 @@ int term_readline(const char* prompt, char* buffer, int max_length, history_t* h
 				ansi.len = cursor;
 				draw_cursor();
 			}
+			serial_sync();
 		}
 	}
 	term_set_blinking_cursor(cursor_was_enabled);

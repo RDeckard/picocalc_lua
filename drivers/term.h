@@ -20,6 +20,11 @@ typedef struct {
 void stdio_picocalc_init();
 void stdio_picocalc_deinit();
 void stdio_picocalc_out_chars(const char *buf, int length);
+// the entry of the 16 colour palette that a colour is, or -1, and the colour of an entry
+int term_palette_index(u16 colour);
+u16 term_palette_colour(int index);
+// sends the whole screen to the serial terminal again
+void term_serial_repaint();
 void term_clear();
 bool term_redraw();
 void term_erase_line(int y);

@@ -17,6 +17,8 @@
 #include "../drivers/fs.h"
 #include "../drivers/sound.h"
 #include "../drivers/lcd.h"
+#include "../drivers/serial.h"
+#include "../drivers/term.h"
 #include "../corelua.h"
 #include "../cstack.h"
 
@@ -240,6 +242,21 @@ static int l_stoptimer(lua_State* L) {
 	return 0;
 }
 
+// sys.serial([on [, baud]]) sets the console on the USB-C serial port, and gives whether it is on and its speed
+static int l_serial(lua_State *L) {
+	if (lua_gettop(L) > 0) {
+		bool on = lua_toboolean(L, 1);
+		lua_Integer baud = luaL_optinteger(L, 2, serial_baud());
+		luaL_argcheck(L, baud >= SERIAL_BAUD_MIN && baud <= SERIAL_BAUD_MAX, 2, "the speed must be from 1200 to 2000000 baud");
+		serial_set(on, (unsigned)baud);
+		// at a new speed, or newly on, the terminal program has yet to be sent what is on the screen
+		term_serial_repaint();
+	}
+	lua_pushboolean(L, serial_on());
+	lua_pushinteger(L, serial_baud());
+	return 2;
+}
+
 int luaopen_sys(lua_State *L) {
 	static const luaL_Reg syslib_f [] = {
 		{"totalMemory", l_get_total_memory},
@@ -255,6 +272,7 @@ int luaopen_sys(lua_State *L) {
 		{"setClock", l_set_clock},
 		{"repeatTimer", l_repeatingtimer},
 		{"stopTimer", l_stoptimer},
+		{"serial", l_serial},
 		{NULL, NULL}
 	};
 	
