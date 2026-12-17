@@ -1233,7 +1233,7 @@ local builtin_commands = {
       local f <close> = fs.open(args.v[1], "r")
 
       -- smaller reads leave room for the Wi-Fi stack's buffers
-      local block_size = wifi.isConnected() and 4096 or 16384
+      local block_size = wifi and wifi.isConnected() and 4096 or 16384
       local block = f:read(block_size)
       while block ~= nil do
         term.write(block)
@@ -1396,7 +1396,7 @@ local builtin_commands = {
       local df <close> = fs.open(args.v[2], "w")
 
       -- smaller reads leave room for the Wi-Fi stack's buffers
-      local block_size = wifi.isConnected() and 4096 or 16384
+      local block_size = wifi and wifi.isConnected() and 4096 or 16384
       local block = sf:read(block_size)
       local bytes_copied = 0
       local blocks_copied = 0
