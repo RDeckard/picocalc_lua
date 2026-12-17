@@ -1587,7 +1587,14 @@ local function main()
 
   -- loop until 'exit' sets shell.running to false 
   while shell.running do
-    local input = shell:prompt()
+    -- Break, or a Ctrl-C on the serial console that arrives between two keys, gives up the line
+    -- being typed and leaves the shell running
+    local ok, input = pcall(shell.prompt, shell)
+    if not ok then
+      if not tostring(input):find("interrupted", 1, true) then error(input, 0) end
+      term.write("\n")
+      input = nil
+    end
 
     if input and input ~= "" then
       -- a history reference is replaced by the command it names, so

@@ -54,6 +54,8 @@ else
     f:write("  Example:\n")
     f:write("    return {\n")
     f:write("      time_zone = -5,   -- UTC offset (-5=CDT, 0=UTC, 1=CET, 5.5=IST)\n")
+    f:write("      serial_console = false,   -- no console on the USB-C serial port\n")
+    f:write("      serial_baud = 921600,     -- its speed (115200 when not set)\n")
     f:write("      my_setting = \"value\",\n")
     f:write("    }\n")
     f:write("\n")
@@ -67,6 +69,15 @@ else
     _G.time_zone = 0
     term.write("\27[93mConfig:\27[97m created " .. conf_path .. " (time_zone = UTC)\n")
     term.write("  Edit to set your timezone: \27[96medit " .. conf_path .. "\27[97m\n")
+  end
+end
+
+-- the console is also on the USB-C serial port, at 115200 baud unless the settings say otherwise,
+-- and firmware up to v0.8.1 has no such console to set
+if sys.serial and (serial_console ~= nil or serial_baud ~= nil) then
+  local ok, err = pcall(sys.serial, serial_console ~= false, serial_baud)
+  if not ok then
+    term.write("\27[91mSerial console:\27[97m " .. tostring(err) .. "\n")
   end
 end
 

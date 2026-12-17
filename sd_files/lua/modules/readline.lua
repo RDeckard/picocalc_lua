@@ -579,6 +579,11 @@ function readline.read(prompt, complete_fn)
       print("")
       return nil
 
+    elseif code == "c" and modifiers & keys.modifiers.ctrl ~= 0 then
+      -- gives up the line, as Esc does
+      print("")
+      return nil
+
     elseif code == keys.tab then
       -- tab completion
       handle_completion()
