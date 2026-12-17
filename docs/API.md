@@ -287,6 +287,17 @@ Sets up a repeating timer to run a Lua function. Only one timer can be set at a 
 ## `stopTimer()`
 Stops an existing repeating timer
 
+## `serial([on], [baud])`
+Gets, and with arguments first sets, the console on the USB-C serial port (see [serial-console.md](serial-console.md)). Setting it sends the screen to the port again
+
+**Parameters**
+1. `on : boolean` - Whether the console is on
+2. `baud : number` - Its speed, from 1200 to 2000000. Left as it is when omitted
+
+**Returns**
+1. `boolean` - Whether the console is on
+2. `number` - Its speed in baud
+
 
 # `keys` - Keyboard handling functions
 

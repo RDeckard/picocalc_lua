@@ -34,6 +34,10 @@ Code that belongs to one program is loaded through that program's directory: `re
 
 A card set up by v0.8.0 or earlier is brought to this layout the first time it starts after `update` has installed a later release. Shipped files of the old layout are deleted, settings, history, logs and backups are moved to the places above, and files of your own that were in a directory that no longer exists are moved to the directory that replaced it.
 
+## Serial console
+
+The same session is also on the USB-C port, as a serial console at 115200 baud, so the shell and other text programs can be worked from a terminal program on a computer. `serial_console = false` or `serial_baud = 921600` in `/lua/conf/picolua.conf` turns it off or changes its speed. See [serial-console.md](serial-console.md).
+
 ## Running programs
 
 To run a program, you can simply use `dofile` pointing at a valid file in your SD card:

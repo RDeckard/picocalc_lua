@@ -56,11 +56,17 @@ A check that the firmware prints why `lua/main.lua` failed is by eye: run `tools
 
 `tools/layout/check.sh UF2 [PORT]` takes a card as the v0.8.0 tag has it, with made-up files standing for an owner's own (settings, history, a command, a bot, logs, a backup, a screenshot), through `update` and a restart in picocalc-sim, and checks that every file of the new release is there, that none of the old layout is left and that each of the owner's files is at its new place. The release it installs is this tree's card files, served from this machine. Run it with a v0.8.0 firmware and with the present one after any change to the layout, to `migrate.lua` or to the updater.
 
+## serial
+
+`tools/serial/check.sh UF2 [PORT]` works the shell over the serial console in picocalc-sim, which puts the far end of UART0 on a TCP port of this machine (9790 unless PORT is given), and checks what a terminal program would show: commands with Tab, the arrow keys and Backspace, Ctrl-C while a program runs and at the prompt, 170 lines pasted while a program that reads no keys runs (enough for the firmware to send XOFF), the editor, the pager, and `card/lua/serialpattern.lua`, whose text placed by row and column is compared cell by cell on a terminal larger than the PicoCalc's screen and on one the same size. Two more runs set `serial_baud` and `serial_console` in `/lua/conf/picolua.conf`. `PLAIN=1` is for boards without Wi-Fi, and `KEEP=dir` keeps each run's capture and log.
+
+`tools/serial/console.py capture PORT FILE` saves what the console sends, and `tools/serial/console.py screen FILE [COLS ROWS]` prints what a terminal of that size shows after receiving it, with the rows that scrolled off or were cleared first.
+
 ## sim
 
 For picocalc-sim, expected in `picocalc_sim` beside this repository.
 
-- `tools/sim/run.sh UF2 SCRIPT [OUTDIR]` builds a card from `sd_files`, boots the firmware without a window, brings up the shell and plays SCRIPT (keys, waits and screenshots). `WIFI=1` joins the simulator's access point first, and `WIFI=nojoin` leaves starting Wi-Fi to SCRIPT; `FORWARD=HOSTPORT:PORT` has a port on this machine lead to one on the device; `PLAIN=1` is for boards without Wi-Fi; `OVERLAY=dir` adds files to the card; `PULL="/a.txt /b.txt"` copies files the run wrote on the card into OUTDIR afterwards, which is how a test script reports in text instead of on the screen. `SIMLOG=/full/path` keeps what the simulator itself prints, which is where it says that a core has locked up.
+- `tools/sim/run.sh UF2 SCRIPT [OUTDIR]` builds a card from `sd_files`, boots the firmware without a window, brings up the shell and plays SCRIPT (keys, waits and screenshots). `WIFI=1` joins the simulator's access point first, and `WIFI=nojoin` leaves starting Wi-Fi to SCRIPT; `FORWARD=HOSTPORT:PORT` has a port on this machine lead to one on the device; `PLAIN=1` is for boards without Wi-Fi; `OVERLAY=dir` adds files to the card; `PULL="/a.txt /b.txt"` copies files the run wrote on the card into OUTDIR afterwards, which is how a test script reports in text instead of on the screen. `SIMLOG=/full/path` keeps what the simulator itself prints, which is where it says that a core has locked up. `SIMARGS` holds further options for the simulator, such as `--uart0-tcp 9790`.
 - `tools/sim/cardfile.py IMAGE /path/on/card` prints one file from a card image.
 - `tools/sim/sheet.py OUT.png COLUMNS [--crop x0,y0,x1,y1] [--scale K] IN.png...` puts screenshots side by side.
 - `tools/sim/card/lua` is copied onto every card the runner builds:
