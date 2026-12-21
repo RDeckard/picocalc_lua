@@ -10,6 +10,7 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 	- [`freeMemory()`](#freememory)
 	- [`stackFree()`](#stackfree)
 	- [`totalMemory()`](#totalmemory)
+	- [`autoStandby([seconds])`](#autostandbyseconds)
 	- [`reset()`](#reset)
 	- [`bootsel()`](#bootsel)
 	- [`setOutput(pin, dir)`](#setoutputpin-dir)
@@ -225,6 +226,11 @@ Returns the amount of total system memory
 
 **Returns**
 1. `number` - Amount of memory in bytes
+
+## `autoStandby([seconds])`
+Returns the idle timeout in seconds for the built-in prompt and editor. Supply an integer from 0 to 86400 to set it for this session. Zero disables automatic standby. The default is 300. For a setting that survives a restart, call `sys.autoStandby(600)` in `lua/main.lua` with your preferred delay.
+
+The timer skips running scripts, including `keys.wait()` and `term.read()`. See [Standby and power-off](Getting%20Started.md#standby-and-power-off) for the local prompt commands.
 
 ## `reset()`
 Resets the Pico

@@ -120,7 +120,7 @@ void lcd_on() {
 
 void lcd_off() {
 	// Display off
-	uint8_t cmd = 0x29;
+	uint8_t cmd = 0x28;
 	lcd_write_cmd(&cmd, 1);
 }
 

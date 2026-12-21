@@ -39,6 +39,9 @@ Otherwise, follow the standard firmware flashing instructions for PicoCalc.
 
 |               |                        |
 | ------------- | ---------------------- |
+| ON/OFF        | Enter or leave standby |
+| `standby`     | Standby at `lua>`      |
+| `poweroff`    | Shut down at `lua>`    |
 | Ctrl-Alt-F1   | Reboot in BOOTSEL mode |
 | Ctrl-Alt-Del  | Reboot                 |
 | Enter         | Excute                 |

@@ -75,6 +75,8 @@ typedef struct {
 } instrument_t;
 
 void sound_init();
+bool sound_pause(void);
+void sound_resume(void);
 void sound_setclk();
 void sound_playnote(uint8_t ch, int note, instrument_t *inst);
 void sound_playpitch(uint8_t ch, float pitch, instrument_t *inst);

@@ -28,6 +28,10 @@ Run the first two after any change to the game or to a stock bot.
 
 `UPDATE=1 tools/kilo/check.sh` rewrites what the cases expect, so read the diff before keeping it. The key script format and the harness's settings are at the top of `harness.c`. Pointers are 8 bytes on the host, so the row table costs twice what it does on the device and the heap figures it prints are high by that much.
 
+## standby
+
+`tools/standby/check.sh` builds the controller protocol on the host. A simulated keyboard checks the stock polling path, optional GP9 wake, a busy or stuck pin, missing replies, both lights and a single power-off request.
+
 ## mesh
 
 For the MeshCore client (`sd_files/lua/apps/mesh`).

@@ -130,11 +130,34 @@ static void sound_initialbuffer(uint16_t* buffer) {
 }
 
 static void sound_dma_handler(void) {
-	dma_hw->ints0 = 1u << sound_dma_chan;
+	dma_channel_acknowledge_irq1(sound_dma_chan);
 	dma_channel_set_read_addr(sound_dma_chan, sound_buffer[sound_buffer_select], true);
 	sound_buffer_select = (sound_buffer_select + 1) % SOUND_BUFFER_COUNT;
 	buffer_time_corrector = get_absolute_time();
 	sound_fillbuffer(sound_buffer[sound_buffer_select]);
+}
+
+// Even an empty mixer normally wakes core 0 once per buffer. Finish
+// the current transfer and leave the PWM at its silent midpoint.
+bool sound_pause(void) {
+	irq_set_enabled(DMA_IRQ_1, false);
+	absolute_time_t deadline = make_timeout_time_ms(150);
+	while (dma_channel_is_busy(sound_dma_chan)) {
+		if (time_reached(deadline)) {
+			irq_set_enabled(DMA_IRQ_1, true);
+			return false;
+		}
+		tight_loop_contents();
+	}
+	dma_channel_acknowledge_irq1(sound_dma_chan);
+	irq_clear(DMA_IRQ_1);
+	pwm_set_both_levels(sound_slice, sound_wrap_value / 2, sound_wrap_value / 2);
+	return true;
+}
+
+void sound_resume(void) {
+	sound_dma_handler();
+	irq_set_enabled(DMA_IRQ_1, true);
 }
 
 void sound_init() {

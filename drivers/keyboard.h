@@ -109,6 +109,7 @@ typedef enum {
 	KEY_F8 = 0x88,
 	KEY_F9 = 0x89,
 	KEY_F10 = 0x90,
+	KEY_ONOFF = 0x91,
 
 	KEY_SHARP = '#',
 	KEY_AT = '@',
@@ -176,6 +177,11 @@ typedef struct {
 typedef void (*keyboard_callback_t)(void);
 
 int keyboard_init();
+void keyboard_pause(void);
+void keyboard_resume(void);
+bool keyboard_serial_input(void);
+unsigned keyboard_auto_standby(void);
+void keyboard_set_auto_standby(unsigned seconds);
 input_event_t keyboard_poll(bool peek);
 input_event_t keyboard_wait_ex(bool nomod, bool onlypressed);
 void keyboard_set_key_available_callback(keyboard_callback_t callback);

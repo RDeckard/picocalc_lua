@@ -22,6 +22,9 @@ target_sources(drivers INTERFACE
 	fs.c
 	sound.c
 	multicore.c
+	power.c
+	standby.c
+	standby_io.c
 )
 
 if(PICO_BOARD MATCHES "pimoroni_pico_plus2")

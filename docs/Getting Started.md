@@ -34,6 +34,19 @@ Code that belongs to one program is loaded through that program's directory: `re
 
 A card set up by v0.8.0 or earlier is brought to this layout the first time it starts after `update` has installed a later release. Shipped files of the old layout are deleted, settings, history, logs and backups are moved to the places above, and files of your own that were in a directory that no longer exists are moved to the directory that replaced it.
 
+## Standby and power-off
+
+Tap ON/OFF to put the PicoCalc on standby. Tap it again to return to the same line or unsaved edit. Other keys stay inactive. A running script handles the button the next time it waits for input or returns to the prompt.
+
+At the built-in `lua>` prompt, type one of these commands on the PicoCalc keyboard and press Enter. Leave out the parentheses.
+
+* `standby` puts the device on standby.
+* `poweroff` turns it off. Save your work first. Holding ON/OFF also turns the device off.
+
+The prompt and the editor go on standby after five minutes without a key. Try `sys.autoStandby(30)` for 30 seconds or `sys.autoStandby(0)` to turn the timer off. [The setting](API.md#autostandbyseconds) lasts until restart. A script waiting for input can wait indefinitely. If you use the optional shell, type `exit` to reach `lua>`.
+
+Both lights return to their previous levels, with a minimum of 16 for the screen only. Some controllers leave a faint backlight on during standby. On a controller that signals a wake on GP9, the RP2040 can suspend both cores and most clocks. A 30-second timer checks for a missed wake. Without that signal, the Pico checks the button over I²C every 200 ms.
+
 ## Serial console
 
 The same session is also on the USB-C port, as a serial console at 115200 baud, so the shell and other text programs can be worked from a terminal program on a computer. `serial_console = false` or `serial_baud = 921600` in `/lua/conf/picolua.conf` turns it off or changes its speed. See [serial-console.md](serial-console.md).

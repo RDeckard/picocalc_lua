@@ -242,6 +242,17 @@ static int l_stoptimer(lua_State* L) {
 	return 0;
 }
 
+// sys.autoStandby([seconds]) gives the session timeout. Zero disables it.
+static int l_auto_standby(lua_State *L) {
+	if (lua_gettop(L)) {
+		lua_Integer seconds = luaL_checkinteger(L, 1);
+		luaL_argcheck(L, seconds >= 0 && seconds <= 86400, 1, "expected 0 to 86400 seconds");
+		keyboard_set_auto_standby((unsigned)seconds);
+	}
+	lua_pushinteger(L, keyboard_auto_standby());
+	return 1;
+}
+
 // sys.serial([on [, baud]]) sets the console on the USB-C serial port, and gives whether it is on and its speed
 static int l_serial(lua_State *L) {
 	if (lua_gettop(L) > 0) {
@@ -273,6 +284,7 @@ int luaopen_sys(lua_State *L) {
 		{"repeatTimer", l_repeatingtimer},
 		{"stopTimer", l_stoptimer},
 		{"serial", l_serial},
+		{"autoStandby", l_auto_standby},
 		{NULL, NULL}
 	};
 	

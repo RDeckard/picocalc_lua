@@ -4,11 +4,16 @@
 #include "hardware/irq.h"
 #include "lcd.h"
 #include "draw.h"
+#include "power.h"
 
 void handle_multicore_fifo() {
 	// take first FIFO packet and pass to different handlers
 	while (multicore_fifo_rvalid()) {
 		uint32_t packet = multicore_fifo_pop_blocking_inline();
+		if (packet == FIFO_STANDBY || packet == FIFO_POWEROFF) {
+			power_queue(packet == FIFO_POWEROFF);
+			break;
+		}
 		
 		if (lcd_fifo_receiver(packet)) break;
 		if (draw_fifo_receiver(packet)) break;

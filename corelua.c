@@ -11,6 +11,7 @@
 #include "drivers/fs.h"
 #include "drivers/sound.h"
 #include "drivers/multicore.h"
+#include "drivers/power.h"
 #include "picolua-api/sys.h"
 
 #include "picolua-api/modules.h"
@@ -314,10 +315,11 @@ void lua_main() {
 		keyboard_flush();
 		lcd_buffer_enable(0);
 		term_set_blinking_cursor(true);
-		int size = term_readline(PROMPT, line, 256, &term_history);
+		term_readline(PROMPT, line, sizeof(line), &term_history);
 		term_set_blinking_cursor(false);
 
 		lua_settop(L, 0);
+		if (power_command(line)) continue;
 
 		lua_pre_script(L);
 

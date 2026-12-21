@@ -16,6 +16,7 @@
 #include "drivers/fs.h"
 #include "drivers/sound.h"
 #include "drivers/multicore.h"
+#include "drivers/power.h"
 #ifdef PICOCALC_HAS_WIFI
 #include "drivers/wifi.h"
 #endif
@@ -35,6 +36,7 @@ int main() {
 	multicore_launch_core1(lua_main);
 
 	while (true) {
+		power_poll();
 		fs_poll();
 
 #ifdef PICOCALC_HAS_WIFI

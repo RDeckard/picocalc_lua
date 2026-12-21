@@ -7,6 +7,8 @@
 #include <hardware/i2c.h>
 
 #include "keyboard.h"
+#include "power.h"
+#include "standby_io.h"
 #include "serial.h"
 
 #define KBD_MOD    i2c1
@@ -53,6 +55,35 @@ keyboard_callback_t screenshot_callback = NULL;
 keyboard_callback_t idle_callback = NULL;
 
 static int keyboard_modifiers;
+
+static atomic_bool standby_requested;
+static bool serial_input;
+static unsigned auto_standby = 300;
+
+unsigned keyboard_auto_standby(void) {
+	return auto_standby;
+}
+
+void keyboard_set_auto_standby(unsigned seconds) {
+	auto_standby = seconds;
+}
+
+bool keyboard_serial_input(void) {
+	return serial_input;
+}
+
+// Called with the periodic scanner stopped and the interpreter parked.
+// Give the controller time to select the register before reading its echo.
+int standby_exchange(uint8_t reg, uint8_t arg) {
+	uint8_t request[] = {reg, arg};
+	int size = (reg & 0x80) ? 2 : 1;
+	uint8_t reply[2];
+	sleep_ms(5);
+	if (i2c_write_timeout_us(KBD_MOD, KBD_ADDR, request, size, false, I2C_TIMEOUT) != size) return -1;
+	sleep_ms(16);
+	if (i2c_read_timeout_us(KBD_MOD, KBD_ADDR, reply, 2, false, I2C_TIMEOUT) != 2) return -1;
+	return (reply[1] << 8) | reply[0];
+}
 
 static int i2c_kbd_write(unsigned char* data, int size) {
 	if (atomic_load(&i2c_in_use) == true) return 0;
@@ -260,7 +291,11 @@ static bool on_keyboard_timer(repeating_timer_t *rt) {
 	if (value == 0) return true; // didn't get a i2c read, don't update anything
 	update_modifiers(value);
 	char state = value & 0xff;
-	char code = value >> 8;
+	unsigned char code = value >> 8;
+	if (code == KEY_ONOFF) {
+		if (state == KEY_STATE_PRESSED) atomic_store(&standby_requested, true);
+		return true;
+	}
 	if (keyboard_check_special_keys(state, code)) return true; // key consumed
 	if (state == KEY_STATE_PRESSED) {
 		keystates[code] = KEY_STATE_PRESSED;
@@ -296,6 +331,7 @@ bool keyboard_key_available() {
 // What was typed or pasted ahead on the serial console is kept for whatever reads next, as a
 // terminal keeps it, so only the keyboard's own keys are thrown away.
 void keyboard_flush() {
+	serial_input = false;
 	while (queue_try_remove(&key_fifo, NULL)) tight_loop_contents();
 }
 
@@ -309,6 +345,7 @@ input_event_t keyboard_poll(bool peek) {
 	if (!serial_key_available()) return (input_event_t){0, 0, KEY_NONE};
 	event = serial_events[0];
 	if (!peek) {
+		serial_input = true;
 		serial_events[0] = serial_events[1];
 		serial_event_count--;
 	}
@@ -318,9 +355,18 @@ input_event_t keyboard_poll(bool peek) {
 input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 	input_event_t event;
 	while(true) {
+		// Only the prompt and Kilo have no script interrupt handler installed.
+		// In particular, waiting in keys.wait() or term.read() is program time.
+		bool automatic = !interrupt_callback && auto_standby;
+		absolute_time_t deadline = make_timeout_time_ms(auto_standby * 1000u);
 		// a program waiting here is one a Ctrl-C on the serial console cannot interrupt, so it gets it as a key
 		serial_ctrl_c_is_key(true);
 		while (!keyboard_key_available()) {
+			if (atomic_load(&standby_requested) || (automatic && time_reached(deadline))) {
+				atomic_store(&standby_requested, false);
+				power_request(false);
+				deadline = make_timeout_time_ms(auto_standby * 1000u);
+			}
 			if (idle_callback) idle_callback();
 			tight_loop_contents();
 		}
@@ -343,17 +389,28 @@ input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 	return event;
 }
 
+void keyboard_pause(void) {
+	cancel_repeating_timer(&key_timer);
+	atomic_store(&standby_requested, false);
+}
+
+void keyboard_resume(void) {
+	// Releases may have been swallowed by the controller during standby.
+	keyboard_modifiers = 0;
+	memset(keystates, KEY_STATE_IDLE, sizeof(keystates));
+	add_repeating_timer_ms(10, on_keyboard_timer, NULL, &key_timer);
+}
+
 int keyboard_init() {
 	i2c_init(KBD_MOD, KBD_SPEED);
 	gpio_set_function(KBD_SCL, GPIO_FUNC_I2C);
 	gpio_set_function(KBD_SDA, GPIO_FUNC_I2C);
 	gpio_pull_up(KBD_SCL);
 	gpio_pull_up(KBD_SDA);
-	keyboard_modifiers = 0;
-	memset(keystates, KEY_STATE_IDLE, KEY_COUNT);
 	queue_init(&key_fifo, sizeof(input_event_t), KBD_BUFFER_SIZE);
 	while (i2c_kbd_read_key() != 0); // Drain queue
-	add_repeating_timer_ms(10, on_keyboard_timer, NULL, &key_timer);
+	keyboard_resume();
+	return 0;
 }
 
 int get_battery(bool* charging) {
