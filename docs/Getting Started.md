@@ -42,7 +42,7 @@ The browser is built into the firmware. It works without the optional shell or a
 
 ## Standby and power-off
 
-Tap ON/OFF to put the PicoCalc on standby. Tap it again to return to the same line or unsaved edit. Other keys stay inactive. A running script handles the button the next time it waits for input or returns to the prompt.
+Tap ON/OFF to put the PicoCalc on standby. Tap it again to return to the same line or unsaved edit. Other keys stay inactive. A running script handles the button the next time it calls [`btn_update()`](API.md#game-buttons), waits for input or returns to the prompt. Try [Balade](../sd_files/lua/examples/balade.lua) to move a sprite with the arrow keys. Press Esc to exit.
 
 At the built-in `lua>` prompt, type one of these commands on the PicoCalc keyboard and press Enter. Leave out the parentheses.
 

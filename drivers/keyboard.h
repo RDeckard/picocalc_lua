@@ -192,6 +192,12 @@ void keyboard_set_interrupt_callback(keyboard_callback_t callback);
 void keyboard_set_screenshot_callback(keyboard_callback_t callback);
 void keyboard_set_idle_callback(keyboard_callback_t callback);
 unsigned char keyboard_getstate(unsigned char code);
+// Non-consuming per-frame queries for the local keyboard.
+void keyboard_buttons_begin(void);
+void keyboard_buttons_update(void);
+bool keyboard_button_down(unsigned char code);
+bool keyboard_button_held(unsigned char code);
+bool keyboard_button_up(unsigned char code);
 bool keyboard_key_available();
 bool keyboard_has_key(bool nomod, bool onlypressed);
 void keyboard_flush();

@@ -21,6 +21,7 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 	- [`setClock(speed)`](#setclockspeed)
 	- [`repeatTimer(interval, callback)`](#repeattimerinterval-callback)
 	- [`stopTimer()`](#stoptimer)
+- [Game buttons](#game-buttons)
 - [`keys` - Keyboard handling functions](#keys---keyboard-handling-functions)
 	- [`poll()`](#poll)
 	- [`peek()`](#peek)
@@ -304,6 +305,31 @@ Gets, and with arguments first sets, the console on the USB-C serial port (see [
 1. `boolean` - Whether the console is on
 2. `number` - Its speed in baud
 
+
+# Game buttons
+
+Call `btn_update()` once at the start of each game frame. These global functions read the PicoCalc keyboard. Pass a key constant such as `keys.right` or a one-byte string such as `"x"`.
+
+| Call | Returns true when |
+| --- | --- |
+| `btnd(key)` | The key was pressed since the last update. Keyboard repeats do not count. |
+| `btnh(key)` | The key is held at the time of the update, including its first frame. |
+| `btnu(key)` | The key was released since the last update. |
+
+```lua
+local x = 0
+local function step()
+  btn_update()
+  if btnd(keys.esc) then return false end
+  if btnh(keys.right) then x = x + 1 end
+  if btnu(keys.right) then print(x) end
+  return true
+end
+```
+
+Call `step()` at your game's frame rate. Hold Right to move and release it to print the distance. Esc returns `false`. A tap that starts and ends between updates sets both `btnd` and `btnu`, with `btnh` false. [Balade](../sd_files/lua/examples/balade.lua) uses `btnh(keys.right) or btnd(keys.right)` to move even on a short tap.
+
+Results stay the same until the next update. The functions leave events in the `keys.poll()` queue and keep tracking buttons even if that queue fills up. Serial input provides text events only. A short ON/OFF press suspends the game at the next `btn_update()`. Press the arrows again after waking.
 
 # `keys` - Keyboard handling functions
 

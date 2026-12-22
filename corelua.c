@@ -185,6 +185,7 @@ static void wrap_debug_hooks(lua_State *L) {
 }
 
 void lua_pre_script(lua_State *L) {
+	keyboard_buttons_begin();
 	keyboard_set_interrupt_callback(keyboard_interrupt);
 }
 
