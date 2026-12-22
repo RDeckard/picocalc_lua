@@ -18,6 +18,8 @@ def run(keys, start=True, name='work.lua', **env):
     os.mkdir(d)
     if start:
         shutil.copy(sample, os.path.join(d, 'work.lua'))
+    if env.pop('KEEP_RECOVERY', False):
+        open(os.path.join(d,'work.lua.~tmp'), 'wb').write(b'recover')
     with open(os.path.join(d, 'keys'), 'w') as f:
         f.write(keys)
     full = dict(os.environ, KILO_RAW='raw', KILO_SCREEN='screen', **{k: str(v) for k, v in env.items()})
@@ -55,6 +57,49 @@ for n in names:
         elif not os.path.exists(path) or open(path, 'rb').read() != got:
             fail('%s: the %s is not what %s expects' % (n, ext, os.path.basename(path)))
 print('cases: %d run' % len(names))
+
+# F5 must run unsaved edits even with no room on disk or no filename.
+for file in ('work.lua', ''):
+    status,saved,_,raw,err=run('6 * 7<F5> <F2*4>',start=False,name=file,KILO_DISK=0)
+    ran=os.path.join(work,'run','ran.lua')
+    if status or saved is not None or not os.path.exists(ran) or open(ran,'rb').read()!=b'6 * 7\n':
+        fail('F5 requires no file: %s %s' % (file,err[:200]))
+    if b'Unsaved' not in raw:
+        fail('F5 cleared dirty state')
+status,saved,_,raw,err=run('x = 42<ENTER><F5> <F2*4>',KILO_DISK=0)
+if saved!=sample_text or open(os.path.join(work,'run','ran.lua'),'rb').read()!=b'x = 42\n'+sample_text:
+    fail('F5 changed the saved file or ran stale text')
+print('F5 source, unsaved state, and card isolation checked')
+
+status, saved, _, raw, err = run('#!picolua<ENTER><ENTER>x = 42<F5> <F2*4>', start=False)
+if status or open(os.path.join(work,'run','ran.lua'),'rb').read() != b'\n\nx = 42\n':
+    fail('F5 line numbers with shebang and blank lines')
+if os.path.exists(os.path.join(work,'run','~tmp.lua')):
+    fail('F5 left a temporary file')
+
+# Check the actual terminal colour of each token, including on an unnamed buffer.
+tokens = [
+    [('draw', 'g'), ('.circle(', '.'), ('colors', 'g'), ('.', '.'), ('cyan', 'a'), (')', '.')],
+    [('N_MAX', 'a'), (' ', '.'), ('=', 'o'), (' ', '.'), ('2.5', 'r'), (' ', '.'), ('+', 'o'), (' ', '.'), ('#', 'o'), ('tbl', '.')],
+    [('keys', 'g'), ('.', '.'), ('enter', 'a'), (' ', '.'), ('~=', 'o'), (' ', '.'), ('keys', 'g'), ('.wait()', '.')],
+    [('colors', 'g'), ('.fromRGB(', '.'), ('0', 'r'), (')', '.'), (' ', '.'), ('-- cyan +', 'c')],
+    [('name ', '.'), ('=', 'o'), (' ', '.'), ('"a+b"', 'm'), (' ', '.'), ('..', 'o'), (' ', '.'), ('value', '.')],
+    [('--[[ X + colors.cyan ]]', 'c')],
+]
+for filename in ('', 'TEST.LUA'):
+    script='<ENTER>'.join(''.join(word for word, _ in row) for row in tokens)
+    status, _, screen, _, _ = run(script+'<F2*4>', start=False, name=filename)
+    lines = screen.decode().splitlines()
+    for i, row in enumerate(tokens):
+        tints = ''.join(colour * len(word) for word, colour in row).rstrip('.')
+        if status or lines[i] != ''.join(word for word, _ in row) or lines[40+i] != tints:
+            fail(f'colours {filename!r}, line {i+1}: {lines[40+i]!r}, expected {tints!r}')
+print('syntax colours checked in named and unsaved buffers')
+
+status, saved, _, raw, err = run('X<F1><F2*4>', KEEP_RECOVERY=True)
+if status or saved != sample_text or beside() != b'recover':
+    fail('F1 overwrote an interrupted save')
+print('F1 protects pre-existing recovery file')
 
 # 2. a file too big for the heap is refused, and is left alone
 status, saved, _, _, err = run('<F2>', KILO_HEAP=2000)

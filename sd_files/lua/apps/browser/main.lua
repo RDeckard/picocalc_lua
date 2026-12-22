@@ -1,74 +1,59 @@
-local current_dir = "/"
-local cursor_y = 1
+-- From the prompt return the path to the host before Kilo starts. The shell
+-- calls dofile without arguments and opens Kilo here as before.
+local previous = ...
+local embedded = previous ~= nil
+previous = previous or ""
+local dir = previous:match("^(.*/)") or "/"
 local width, height = term.getSize()
+local rows = math.max(1, height - 2)
 
-function string:endswith(suffix)
-	return self:sub(-#suffix) == suffix
-end
-
-term.clear()
 while true do
-	local dir = fs.list(current_dir)
-	term.setCursorPos(1,1)
-
-	table.sort(dir, function(a, b) return string.upper(a.name) < string.upper(b.name) end)
-	local folders = {}
-	local files = {}
-	for _,v in pairs(dir) do
-		if v.isDir then table.insert(folders, v)
-		else table.insert(files, v) end
-	end
-	table.sort(files, function(a, b) return a.name < b.name end)
-	dir = folders
-	for _,v in ipairs(files) do
-		table.insert(dir, v)
-	end
-
-	if current_dir > "/" then
-		table.insert(dir, 1, {name="..", isDir=true})
-	end
-	
-	local off = 0
-	if #dir > height-2 then
-		off = math.floor(cursor_y / #dir * (#dir - height + 3))
-	end
-	
-	for y = 1, height - 2 do
-		local yoff = y + off
-		local v = dir[yoff]
-		if v then
-			local str = ""
-			if v.isDir then str = str .. "\27[93m"
-			elseif v.name:endswith(".lua") then str = str .. "\27[96m"
-			else str = str .. "\27[97m" end
-			if yoff == cursor_y then str = str .. "\27[7m" end
-			term.write(str .. v.name .. "\27[m\27[K\n")
-		else
-			term.write("\27[K\n")
-		end
-	end
-
-	term.write("\n\27[93mCurrent directory: " .. current_dir .. "\27[m\27[K")
-
-	local state, _, code = keys.wait(true, true)
-
-	if code == keys.up then
-		cursor_y = ((cursor_y - 2) % #dir) + 1
-	elseif code == keys.down then
-		cursor_y = ((cursor_y) % #dir) + 1
-	elseif code == keys.enter then
-		if dir[cursor_y].isDir then
-			if dir[cursor_y].name == ".." then
-				current_dir = current_dir:match("(.*/).*/") or '/'
-			else
-				current_dir = current_dir .. dir[cursor_y].name .. '/'
-			end
-			cursor_y = 1
-		elseif dir[cursor_y].name:endswith(".lua") then
-			edit(current_dir .. dir[cursor_y].name)
-		end
-	elseif code == keys.esc then
-		break
-	end
+  local entries = fs.list(dir)
+  table.sort(entries, function(a, b)
+    if a.isDir ~= b.isDir then return a.isDir end
+    return a.name:upper() < b.name:upper()
+  end)
+  if dir ~= "/" then table.insert(entries, 1, {name="..", isDir=true}) end
+  local pos = 1
+  for i, v in ipairs(entries) do
+    if dir .. v.name == previous then pos = i end
+  end
+  term.clear()
+  while true do
+    local top = math.max(1, pos - rows + 1)
+    term.setCursorPos(1, 1)
+    for i = top, math.min(top + rows - 1, #entries) do
+      local v = entries[i]
+      local color = v.isDir and 93 or v.name:lower():match("%.lua$") and 96 or 97
+      local mark = i == pos and "\27[7m" or ""
+      term.write("\27[" .. color .. "m" .. mark .. v.name:sub(1, width - 1) .. "\27[m\27[K\n")
+    end
+    term.setCursorPos(1, height - 1)
+    term.write("\27[93m" .. dir:sub(1, width - 1) .. "\27[m\27[K")
+    local _, _, key = keys.wait(true, true)
+    if key == keys.esc then
+      term.clear()
+      return
+    elseif #entries > 0 then
+      if key == keys.up or key == keys.down then
+        pos = (pos - 1 + (key == keys.up and -1 or 1)) % #entries + 1
+      elseif key == keys.enter then
+        local v = entries[pos]
+        if v.name == ".." then
+          previous = dir:sub(1, -2)
+          dir = previous:match("^(.*/)")
+          break
+        elseif v.isDir then
+          dir = dir .. v.name .. "/"
+          previous = ""
+          break
+        elseif v.name:lower():match("%.lua$") then
+          previous = dir .. v.name
+          if embedded then return previous end
+          edit(previous)
+          break
+        end
+      end
+    end
+  end
 end
-term.clear()

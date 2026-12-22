@@ -683,8 +683,13 @@ int term_readline(const char* prompt, char* buffer, int max_length, history_t* h
 
 	if (history) {
 		history->current = 0;
-		if (history->buffer[0] != NULL && history->buffer[0][0] != '\0') memmove(history->buffer + 1, history->buffer, 31 * sizeof(char*));
-		history->buffer[0] = strdup(buffer);
+		if (history->buffer[0] && history->buffer[0][0]) {
+			free(history->buffer[HISTORY_MAX - 1]);
+			memmove(history->buffer + 1, history->buffer, (HISTORY_MAX - 1) * sizeof(char *));
+		} else {
+			free(history->buffer[0]);
+		}
+		history->buffer[0] = NULL;
 	}
 
 	stdio_picocalc_out_chars(prompt, strlen(prompt));
@@ -711,7 +716,7 @@ int term_readline(const char* prompt, char* buffer, int max_length, history_t* h
 				if (history) history_save(history, 0, buffer, size);
 				term_set_blinking_cursor(cursor_was_enabled);
 				return size;
-			} else if (history && event.code == KEY_UP && history->current < 31 && history->buffer[history->current + 1] != NULL) {
+			} else if (history && event.code == KEY_UP && history->current < HISTORY_MAX - 1 && history->buffer[history->current + 1] != NULL) {
 				term_erase_input(size);
 				history_save(history, history->current, buffer, size);
 				history->current++;

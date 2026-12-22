@@ -7,6 +7,7 @@
 #include <hardware/i2c.h>
 
 #include "keyboard.h"
+#include "../interrupt.h"
 #include "power.h"
 #include "standby_io.h"
 #include "serial.h"
@@ -352,6 +353,24 @@ input_event_t keyboard_poll(bool peek) {
 	return event;
 }
 
+static bool matches_key(input_event_t event, bool nomod, bool onlypressed) {
+	if (onlypressed && event.state != KEY_STATE_PRESSED) return false;
+	if (event.code == KEY_NONE) return false;
+	if (nomod && (event.code == KEY_CONTROL || event.code == KEY_ALT ||
+			event.code == KEY_LSHIFT || event.code == KEY_RSHIFT)) return false;
+	return true;
+}
+
+// Drop filtered releases and modifiers but leave the matching key for wait().
+bool keyboard_has_key(bool nomod, bool onlypressed) {
+	while (keyboard_key_available()) {
+		input_event_t event = keyboard_poll(true);
+		if (matches_key(event, nomod, onlypressed)) return true;
+		keyboard_poll(false);
+	}
+	return false;
+}
+
 input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 	input_event_t event;
 	while(true) {
@@ -362,6 +381,10 @@ input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 		// a program waiting here is one a Ctrl-C on the serial console cannot interrupt, so it gets it as a key
 		serial_ctrl_c_is_key(true);
 		while (!keyboard_key_available()) {
+			if (interrupt_callback && should_interrupt) {
+				serial_ctrl_c_is_key(false);
+				return (input_event_t){KEY_STATE_PRESSED, 0, KEY_ENTER};
+			}
 			if (atomic_load(&standby_requested) || (automatic && time_reached(deadline))) {
 				atomic_store(&standby_requested, false);
 				power_request(false);
@@ -373,18 +396,7 @@ input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 		serial_ctrl_c_is_key(false);
 
 		event = keyboard_poll(false);
-		if (!onlypressed || event.state == KEY_STATE_PRESSED) {
-			if (event.code != KEY_NONE) {
-				if (!nomod) { // only returns if it's not a modifier
-					break;
-				} else {
-					if (event.code != KEY_CONTROL ||
-						event.code != KEY_ALT ||
-						event.code != KEY_LSHIFT ||
-						event.code != KEY_RSHIFT) break;
-				}
-			}
-		}
+		if (matches_key(event, nomod, onlypressed)) break;
 	}
 	return event;
 }

@@ -20,6 +20,7 @@
 #include "../drivers/serial.h"
 #include "../drivers/term.h"
 #include "../corelua.h"
+#include "../interrupt.h"
 #include "../cstack.h"
 
 extern const char* GIT_DESC;
@@ -139,6 +140,10 @@ static int l_keyboard_wait(lua_State* L) {
 	bool nomod = luaL_opt(L, lua_toboolean, 1, false);
 	bool onlypressed = luaL_opt(L, lua_toboolean, 2, true);
 	input_event_t event = keyboard_wait_ex(nomod, onlypressed);
+	if (should_interrupt) {
+		should_interrupt = false;
+		return luaL_error(L, "interrupted");
+	}
 	lua_pushinteger(L, event.state);
 	lua_pushinteger(L, event.modifiers);
 	lua_pushfstring(L, "%c", event.code);
@@ -159,23 +164,7 @@ static int l_keyboard_flush(lua_State* L) {
 static int l_keyboard_available(lua_State* L) {
 	bool nomod = luaL_opt(L, lua_toboolean, 1, false);
 	bool onlypressed = luaL_opt(L, lua_toboolean, 2, true);
-	bool available = keyboard_key_available();
-	input_event_t peek = keyboard_poll(true);
-	if (available && nomod) {
-		if (peek.code == KEY_CONTROL ||
-				peek.code == KEY_ALT ||
-				peek.code == KEY_LSHIFT ||
-				peek.code == KEY_RSHIFT) {
-			available = false;
-			keyboard_poll(false);
-		}
-	} else if (available && onlypressed) {
-		if (peek.state != KEY_STATE_PRESSED) {
-			available = false;
-			keyboard_poll(false);
-		}
-	}
-	lua_pushboolean(L, available);
+	lua_pushboolean(L, keyboard_has_key(nomod, onlypressed));
 	return 1;
 }
 

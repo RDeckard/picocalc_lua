@@ -34,6 +34,12 @@ Code that belongs to one program is loaded through that program's directory: `re
 
 A card set up by v0.8.0 or earlier is brought to this layout the first time it starts after `update` has installed a later release. Shipped files of the old layout are deleted, settings, history, logs and backups are moved to the places above, and files of your own that were in a directory that no longer exists are moved to the directory that replaced it.
 
+## Browse the SD card
+
+Type `browser` at the built-in `lua>` prompt. Use Up and Down to select a folder or a Lua file, then press Enter. Choose `..` to go up a folder. In the editor, F1 saves to the card, F5 runs the code and F2 returns to the list. In the list, Esc returns to the prompt.
+
+The browser is built into the firmware. It works without the optional shell or a copy of the browser on the card.
+
 ## Standby and power-off
 
 Tap ON/OFF to put the PicoCalc on standby. Tap it again to return to the same line or unsaved edit. Other keys stay inactive. A running script handles the button the next time it waits for input or returns to the prompt.
@@ -86,15 +92,17 @@ The `filename` parameter is optional, and if omitted, the editor will prompt you
 | F2            | Quit                       |
 | F3            | Find                       |
 | F4            | Mark mode (select)         |
-| F5            | Run current file           |
+| F5            | Run the current text       |
 | Ctrl-X        | Cut (in mark mode)         |
 | Ctrl-C        | Copy (in mark mode)        |
 | Ctrl-V        | Paste clipboard            |
 | Ctrl-L        | Toggle line numbers        |
 
+Press F5 to run the text in the editor, including unsaved edits. Kilo passes the lines directly to Lua. You can try code in an unnamed buffer without a card. Your script still needs a card if it uses files on it. Press any key to return to the editor. F1 saves your changes.
+
 An open file takes roughly one and three quarter times its size in memory: the 41 KB `shell.lua` needs a little over 70 KB of the 170 KB or so that a freshly started shell has free on an RP2350 board. `edit` refuses a file that does not fit, with `not enough memory`, and leaves it untouched. If memory runs out while editing, the status line says so; nothing already typed is lost, and F1 still saves.
 
-F1 writes the text to a file beside the original (`name.~tmp`) and renames it over the original only when all of it is written, so a save that fails partway (a full card, say) leaves the old file as it was. The card needs room for both for that moment.
+F1 writes the text to a file beside the original (`name.~tmp`) and renames it over the original only when all of it is written, so a save that fails partway (a full card, say) leaves the old file as it was. The card needs enough space for both copies. If a previous save left a `name.~tmp` file, check its contents and move it to a safe name before saving again.
 
 ### ComputerCraft editor
 

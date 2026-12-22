@@ -12,6 +12,8 @@
 #include "drivers/sound.h"
 #include "drivers/multicore.h"
 #include "drivers/power.h"
+#include "browser_source.h"
+#include "submodules/kilo/kilo.h"
 #include "picolua-api/sys.h"
 
 #include "picolua-api/modules.h"
@@ -219,10 +221,30 @@ static int panic_wait(lua_State *L) {
 	return 0;
 }
 
+// The picker runs at the prompt. Drop its Lua frame and directory list
+// before entering Kilo, keeping just the selected path on the stack.
+static int browse_card(lua_State *L) {
+	lua_settop(L, 0);
+	lua_pushliteral(L, "");
+	for (;;) {
+		lua_post_script(L);
+		if (luaL_loadbuffer(L, browser_source, sizeof browser_source - 1, "=browser") != LUA_OK)
+			return lua_error(L);
+		lua_insert(L, 1);
+		lua_call(L, 1, 1);
+		if (lua_isnil(L, 1)) return 0;
+		const char *path = luaL_checkstring(L, 1);
+		const char *err = start_editor(L, path);
+		if (err) return luaL_error(L, "cannot edit %s: %s", path, err);
+		lua_settop(L, 1);
+	}
+}
+
 // one line typed at the prompt: compiled, run, and its results printed
 static int prompt_line(lua_State *L) {
 	const char *line = lua_touserdata(L, 1);
 	lua_settop(L, 0);
+	if (!strcmp(line, "browser") || !strcmp(line, "browser()")) return browse_card(L);
 
 	const char *retline = lua_pushfstring(L, "return %s;", line);
 	int status = luaL_loadbuffer(L, retline, strlen(retline), "=stdin");

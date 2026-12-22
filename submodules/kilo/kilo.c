@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 #include <unistd.h>
 #include <time.h>
@@ -34,7 +35,6 @@
 
 #define STATUS_DEFAULT "\x1b[7mF1\x1b[27m Save \x1b[7mF2\x1b[27m Quit \x1b[7mF3\x1b[27m Find \x1b[7mF4\x1b[27m Mark \x1b[7mF5\x1b[27m Run"
 #define STATUS_MARK    "Mark Mode \x1b[7m^X\x1b[27m Cut \x1b[7m^C\x1b[27m Copy \x1b[7m^V\x1b[27m Paste \x1b[7mESC\x1b[27m Leave"
-#define TEMP_FILENAME "~tmp.lua"
 #define SAVE_SUFFIX ".~tmp"
 
 enum editorKey {
@@ -76,6 +76,8 @@ enum editorHighlight {
 	HL_KEYWORD2,
 	HL_STRING,
 	HL_NUMBER,
+	HL_CONSTANT,
+	HL_OPERATOR,
 	HL_MATCH
 };
 
@@ -86,6 +88,7 @@ enum editorMode {
 
 #define HL_HIGHLIGHT_NUMBERS (1<<0)
 #define HL_HIGHLIGHT_STRINGS (1<<1)
+#define HL_LUA (1<<2)
 
 /*** data ***/
 
@@ -137,7 +140,7 @@ struct editorConfig {
 
 struct editorConfig E;
 
-lua_State* L_state;
+static lua_State *L_state;
 
 // Lua's heap is this heap, so its garbage is given back before an allocation is called failed
 static void *kilo_realloc(void *p, size_t size) {
@@ -187,7 +190,7 @@ struct editorSyntax HLDB[] = {
 		Lua_HL_extensions,
 		Lua_HL_keywords,
 		"--", "--[[", "]]",
-		HL_HIGHLIGHT_NUMBERS | HL_HIGHLIGHT_STRINGS
+		HL_HIGHLIGHT_NUMBERS | HL_HIGHLIGHT_STRINGS | HL_LUA
 	},
 };
 
@@ -338,6 +341,31 @@ void editorRenderRow(erow *row) {
 	E.rsize = idx;
 }
 
+// Lua has no special spelling for constants. Recognise the firmware's named
+// colours and keys only when qualified, and the usual ALL_CAPS convention.
+static int luaConstantLength(int i) {
+	const char *p = E.render + i;
+	if (!isalpha((unsigned char)*p) && *p != '_') return 0;
+	int n = 0;
+	bool upper = isupper((unsigned char)*p);
+	while (isalnum((unsigned char)p[n]) || p[n] == '_') {
+		if (islower((unsigned char)p[n])) upper = false;
+		n++;
+	}
+	if (upper && n > 1) return n;
+	const char *list = NULL;
+	if (i >= 7 && E.hl[i-7] == HL_KEYWORD2 && !memcmp(p-7, "colors.", 7))
+		list = "white orange magenta lightBlue yellow lime pink gray lightGray cyan purple blue brown green red black";
+	if (i >= 5 && E.hl[i-5] == HL_KEYWORD2 && !memcmp(p-5, "keys.", 5))
+		list = "alt leftShift rightShift control esc left up down right backspace enter capslock pause home delete end pageUp pageDown tab";
+	while (list && *list) {
+		if (!strncmp(p, list, n) && (list[n] == ' ' || !list[n])) return n;
+		list = strchr(list, ' ');
+		if (list) list++;
+	}
+	return 0;
+}
+
 int editorHighlight(int in_comment) {
 	memset(E.hl, HL_NORMAL, E.rsize);
 
@@ -355,10 +383,11 @@ int editorHighlight(int in_comment) {
 
 	int prev_sep = 1;
 	int in_string = 0;
+	bool lua = E.syntax->flags & HL_LUA;
 
 	int i = 0;
 	while (i < E.rsize) {
-		char c = E.render[i];
+		unsigned char c = E.render[i];
 		unsigned char prev_hl = (i > 0) ? E.hl[i - 1] : HL_NORMAL;
 
 		if (mcs_len && mce_len && !in_string) {
@@ -413,7 +442,7 @@ int editorHighlight(int in_comment) {
 
 		if (E.syntax->flags & HL_HIGHLIGHT_NUMBERS) {
 			if ((isdigit(c) && (prev_sep || prev_hl == HL_NUMBER)) ||
-					(c == '.' && prev_hl == HL_NUMBER)) {
+					(c == '.' && prev_hl == HL_NUMBER && (!lua || isdigit((unsigned char)E.render[i+1])))) {
 				E.hl[i] = HL_NUMBER;
 				i++;
 				prev_sep = 0;
@@ -421,15 +450,37 @@ int editorHighlight(int in_comment) {
 			}
 		}
 
+		if (lua && c && strchr("+-*/%=<>~^&|#", c)) {
+			E.hl[i++] = HL_OPERATOR;
+			prev_sep = 1;
+			continue;
+		}
+		if (lua && c == '.' && E.render[i+1] == '.') {
+			int n = E.render[i+2] == '.' ? 3 : 2;
+			memset(E.hl + i, HL_OPERATOR, n);
+			i += n;
+			prev_sep = 1;
+			continue;
+		}
+		if (lua && prev_sep) {
+			int n = luaConstantLength(i);
+			if (n) {
+				memset(E.hl + i, HL_CONSTANT, n);
+				i += n;
+				prev_sep = 0;
+				continue;
+			}
+		}
 		if (prev_sep) {
 			int j;
 			for (j = 0; keywords[j]; j++) {
+				if (keywords[j][0] != c) continue;
 				int klen = strlen(keywords[j]);
 				int kw2 = keywords[j][klen - 1] == '|';
 				if (kw2) klen--;
 
 				if (!strncmp(&E.render[i], keywords[j], klen) &&
-						is_separator(E.render[i + klen])) {
+						is_separator((unsigned char)E.render[i + klen])) {
 					memset(&E.hl[i], kw2 ? HL_KEYWORD2 : HL_KEYWORD1, klen);
 					i += klen;
 					break;
@@ -485,6 +536,8 @@ int editorSyntaxToColor(int hl) {
 		case HL_KEYWORD2: return 92;
 		case HL_STRING: return 95;
 		case HL_NUMBER: return 91;
+		case HL_CONSTANT: return 96;
+		case HL_OPERATOR: return 37;
 		case HL_MATCH: return 94;
 		default: return 37;
 	}
@@ -501,7 +554,7 @@ void editorSelectSyntaxHighlight() {
 		unsigned int i = 0;
 		while (s->filematch[i]) {
 			int is_ext = (s->filematch[i][0] == '.');
-			if ((is_ext && ext && !strcmp(ext, s->filematch[i])) ||
+			if ((is_ext && ext && !strcasecmp(ext, s->filematch[i])) ||
 					(!is_ext && strstr(E.filename, s->filematch[i]))) {
 				E.syntax = s;
 				editorUpdateSyntaxAll();
@@ -848,8 +901,8 @@ const char *editorOpen(const char *filename) {
 	return NULL;
 }
 
-void editorSave(bool temp) {
-	const char* filename = (temp ? TEMP_FILENAME : E.filename);
+void editorSave(void) {
+	const char* filename = E.filename;
 
 	if (filename == NULL) {
     E.filename = editorPrompt("Save as: %s (ESC to cancel)", NULL);
@@ -869,10 +922,18 @@ void editorSave(bool temp) {
 
 	// written beside the file and renamed over it, so that a save that fails partway leaves the old file whole
 	char beside[FF_MAX_LFN + 1 + sizeof(SAVE_SUFFIX)];
-	const char *target = filename;
-	if (!temp && snprintf(beside, sizeof(beside), "%s" SAVE_SUFFIX, filename) < (int)sizeof(beside)) target = beside;
-
-	res = f_open(&fp, target, FA_CREATE_ALWAYS|FA_READ|FA_WRITE);
+	// Never truncate the original or a recovery file left by an interrupted save.
+	int n = snprintf(beside, sizeof(beside), "%s" SAVE_SUFFIX, filename);
+	if (n < 0 || n >= (int)sizeof(beside)) {
+		editorSetStatusMessage("Can't save! Path too long");
+		return;
+	}
+	const char *target = beside;
+	res = f_open(&fp, target, FA_CREATE_NEW|FA_READ|FA_WRITE);
+	if (res == FR_EXIST) {
+		editorSetStatusMessage("Check previous save in %.80s", target);
+		return;
+	}
 	if (res != FR_OK) {
 		editorSetStatusMessage("Can't save! I/O error: %s", fs_error_strings[res]);
 		return;
@@ -892,7 +953,7 @@ void editorSave(bool temp) {
 	FRESULT closed = f_close(&fp);
 	if (res == FR_OK) res = closed;
 
-	if (res == FR_OK && !full && target != filename) {
+	if (res == FR_OK && !full) {
 		res = f_unlink(filename);
 		if (res == FR_OK || res == FR_NO_FILE) {
 			res = f_rename(target, filename);
@@ -903,7 +964,7 @@ void editorSave(bool temp) {
 			}
 		}
 	}
-	if ((res != FR_OK || full) && target != filename) f_unlink(target);
+	if (res != FR_OK || full) f_unlink(target);
 	if (res != FR_OK) {
 		editorSetStatusMessage("Can't save! I/O error: %s", fs_error_strings[res]);
 		return;
@@ -912,7 +973,7 @@ void editorSave(bool temp) {
 		editorSetStatusMessage("Can't save! Card is full");
 		return;
 	}
-	if (!temp) E.dirty = 0;
+	E.dirty = 0;
 	editorSetStatusMessage("%d bytes written on disk", len);
 	return;
 }
@@ -1385,30 +1446,67 @@ void editorEnterExitMark() {
 	}
 }
 
-void runProgram() {
-	editorSave(true);
+// Stream the edited text directly into Lua. Each row is followed by
+// one newline, including blank rows, just like the saved source file.
+typedef struct {
+	int row;
+	bool newline;
+} EditorReader;
 
+static const char *readEditor(lua_State *L, void *data, size_t *len) {
+	(void)L;
+	EditorReader *reader = data;
+	if (reader->row == E.numrows) {
+		*len = 0;
+		return NULL;
+	}
+	if (!reader->newline) {
+		erow *line = &E.row[reader->row];
+		const char *p = line->chars;
+		*len = line->size;
+		if (reader->row == 0) {
+			// Match luaL_loadfile's UTF-8 BOM and shebang handling.
+			if (*len >= 3 && !memcmp(p, "\xef\xbb\xbf", 3)) {
+				p += 3;
+				*len -= 3;
+			}
+			if (*len && *p == '#') *len = 0;
+		}
+		if (*len) {
+			reader->newline = true;
+			return p;
+		}
+	}
+	reader->row++;
+	reader->newline = false;
+	*len = 1;
+	return "\n";
+}
+
+static void runProgram(void) {
 	term_clear();
 	keyboard_flush();
-	lua_getglobal(L_state, "collectgarbage");
-	lua_pcall(L_state, 0, 0, 0);
 	term_set_blinking_cursor(false);
+	lua_State *L = L_state;
+	int top = lua_gettop(L);
+	lua_gc(L, LUA_GCCOLLECT);
+	lua_pre_script(L);
 
-	lua_pre_script(L_state);
-
-	int status = luaL_dofile(L_state, TEMP_FILENAME);
-
-	lua_post_script(L_state);
-
-	if(status != LUA_OK) {
-		const char *msg = lua_tostring(L_state, -1);
-		fprintf(stderr, "%s\n", msg);
+	EditorReader reader = {0};
+	char name[FF_MAX_LFN + 2];
+	snprintf(name, sizeof name, "@%s", E.filename ? E.filename : "(editor)");
+	int status = lua_load(L, readEditor, &reader, name, "t");
+	if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
+	if (status != LUA_OK) {
+		const char *msg = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : NULL;
+		fprintf(stderr, "%s\n", msg ? msg : "Lua error");
 	}
-	
+	lua_settop(L, top);
+	lua_post_script(L);
+
 	printf("\x1b[%d;%dHPress any key...", E.screenrows+2, 1);
 	keyboard_flush();
 	keyboard_wait_ex(false, true);
-
 	term_clear();
 	E.redraw_rows = true;
 }
@@ -1427,7 +1525,7 @@ int editorProcessKeypress() {
 				break;
 
 			case KEY_F1:
-				editorSave(false);
+				editorSave();
 				break;
 
 			case KEY_F2:
@@ -1604,6 +1702,8 @@ static void editorFree() {
 }
 
 const char *start_editor(lua_State* L, const char* filename) {
+	// F5 can call edit() again. Kilo owns one editor buffer.
+	if (L_state) return "editor already open";
 	L_state = L;
 
 	// consider kilo to be outside lua context
@@ -1611,12 +1711,14 @@ const char *start_editor(lua_State* L, const char* filename) {
 	lua_post_script(L);
 
 	initEditor();
+	E.syntax = &HLDB[1];
 
 	const char *err = NULL;
 	if (!editorScratch(KILO_SCRATCH_STEP)) err = "not enough memory";
 	else if (filename && filename[0] != '\0') err = editorOpen(filename);
 	if (err) {
 		editorFree();
+		L_state = NULL;
 		lua_pre_script(L);
 		return err;
 	}
@@ -1640,6 +1742,7 @@ const char *start_editor(lua_State* L, const char* filename) {
 	write(STDOUT_FILENO, "\x1b[2J", 4);
 	write(STDOUT_FILENO, "\x1b[H", 3);
 
+	L_state = NULL;
 	// returning to lua context
 	lua_pre_script(L);
 
