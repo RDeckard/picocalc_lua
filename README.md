@@ -37,6 +37,8 @@ Otherwise, follow the standard firmware flashing instructions for PicoCalc.
 
 ## Usage
 
+Try [Balade, Piano, Bubble and Caisses](docs/Keyboard%20Examples.md) from the Lua prompt. The example scripts and their assets live on the SD card.
+
 |               |                        |
 | ------------- | ---------------------- |
 | ON/OFF        | Enter or leave standby |
