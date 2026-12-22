@@ -11,3 +11,4 @@ bool fs_crc_checked();
 int fs_exists(const char* path);
 FRESULT fs_readline(FIL* fp, char** buffer, UINT* read);
 FRESULT fs_writeline(FIL* fp, const char* line, UINT to_write, UINT* written);
+const char *fs_copy_file(const char *from, const char *to, void *buffer, UINT capacity);

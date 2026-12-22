@@ -36,9 +36,21 @@ A card set up by v0.8.0 or earlier is brought to this layout the first time it s
 
 ## Browse the SD card
 
-Type `browser` at the built-in `lua>` prompt. Use Up and Down to select a folder or a Lua file, then press Enter. Choose `..` to go up a folder. In the editor, F1 saves to the card, F5 runs the code and F2 returns to the list. In the list, Esc returns to the prompt.
+Type `browser` at the built-in `lua>` prompt. Both panes start at the SD root. Choose a destination on the right, then press **Tab** to return to the left and select a file. **F5** copies it to the other folder. The browser refuses to overwrite an existing name or copy a folder.
 
-The browser is built into the firmware. It works without the optional shell or a copy of the browser on the card.
+| Key | Action |
+|---|---|
+| Tab or ← / → | Switch panes. Below 48 columns only the active pane is visible. |
+| ↑ / ↓, PgUp / PgDn | Move through the list. Large folders are sorted in batches. |
+| Enter | Open a folder or a Lua script. Choose `..` or press Backspace to go up. |
+| F3 | Read the next part of a long name on the detail line. |
+| F4 | Edit a script, `.txt` or `.md` file in Kilo. |
+| F6 / F7 | Rename a file or create a folder here. Enter a single name, or press Esc to cancel. |
+| Esc | Return to the prompt. |
+
+In Kilo, **F1** saves, **F5** runs the code and **F2** returns to both selections. Browser paths are limited to 255 bytes, including the leading slash.
+
+This works without any shell files on the card. The optional SD shell still has its own single-pane browser. Type `exit` there to reach `lua>`.
 
 ## Standby and power-off
 

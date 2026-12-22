@@ -311,38 +311,10 @@ static int l_fs_rename(lua_State* L) {
 static int l_fs_copy(lua_State* L) {
 	const char* src_path = luaL_checkstring(L, 1);
 	const char* tgt_path = luaL_checkstring(L, 2);
-	FIL src, tgt;
-	FRESULT result;
-	UINT read, written;
-	// from Lua's heap: on the C stack it would leave too little for the calls below it
-	char* buffer = lua_newuserdatauv(L, COPY_BUFFER_SIZE, 0);
-
-	result = f_open(&src, src_path, FA_READ);
-	if (result != FR_OK) return luaL_error(L, fs_error_strings[result]);
-	result = f_open(&tgt, tgt_path, FA_CREATE_NEW | FA_WRITE);
-	if (result != FR_OK) {
-		f_close(&src);
-		return luaL_error(L, fs_error_strings[result]);
-	}
-
-	bool full = false;
-	while (result == FR_OK && !full && !f_eof(&src)) {
-		result = f_read(&src, buffer, COPY_BUFFER_SIZE, &read);
-		if (result != FR_OK) break;
-		result = f_write(&tgt, buffer, read, &written);
-		// a full card is not an error to FatFs: it writes what fits
-		full = result == FR_OK && written < read;
-	}
-
-	f_close(&src);
-	FRESULT closed = f_close(&tgt);
-	if (result == FR_OK) result = closed;
-	if (result != FR_OK || full) {
-		// the target was created by this call, so nothing older is lost with it
-		f_unlink(tgt_path);
-		return luaL_error(L, full ? "the card is full" : fs_error_strings[result]);
-	}
-
+	// Allocate from Lua's heap to leave space for the FatFs stack frames.
+	void *buffer = lua_newuserdatauv(L, COPY_BUFFER_SIZE, 0);
+	const char *error = fs_copy_file(src_path, tgt_path, buffer, COPY_BUFFER_SIZE);
+	if (error) return luaL_error(L, "%s", error);
 	return 0;
 }
 
