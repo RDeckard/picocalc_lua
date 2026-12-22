@@ -165,8 +165,66 @@ static void lcd_direct_clear() {
 	lcd_direct_fill(0, 0, 0, LCD_WIDTH, MEM_HEIGHT);
 }
 
+// Each row holds at most two ordered, half-open spans. A zero right edge
+// means unused. Bound the work and RAM even for very fragmented drawings.
+typedef struct { u16 left, right; } Span;
+static Span dirty[LCD_HEIGHT][2];
+static int dirty_top = LCD_HEIGHT, dirty_bottom;
+static bool redraw_all;
+
+static void mark_span(Span *row, Span add) {
+	if (!row[0].right) {
+		row[0] = add;
+		return;
+	}
+
+	// Insert by left edge. With three spans, cover the smaller gap.
+	Span a = row[0], b = row[1];
+	if (add.left < a.left) {
+		Span tmp = add;
+		add = a;
+		a = tmp;
+	}
+	if (!b.right) {
+		b = add;
+	} else {
+		if (add.left < b.left) {
+			Span tmp = add;
+			add = b;
+			b = tmp;
+		}
+		if (b.left - a.right < add.left - b.right) {
+			if (b.right > a.right) a.right = b.right;
+			b = add;
+		} else if (add.right > b.right) {
+			b.right = add.right;
+		}
+	}
+	// A new window costs 11 command bytes. Up to five extra RGB565
+	// pixels cost less, so also join short gaps and overlapping spans.
+	if (b.left <= a.right + 5) {
+		if (b.right > a.right) a.right = b.right;
+		b.right = 0;
+	}
+	row[0] = a;
+	row[1] = b;
+}
+
+static void mark_dirty(int x, int y, int width, int height) {
+	if (redraw_all || width <= 0 || height <= 0) return;
+	if (width == LCD_WIDTH && height == LCD_HEIGHT) {
+		redraw_all = true;
+		return;
+	}
+	if (y < dirty_top) dirty_top = y;
+	if (y + height > dirty_bottom) dirty_bottom = y + height;
+	for (int row = y; row < y + height; ++row)
+		mark_span(dirty[row], (Span){x, x + width});
+}
+
 static void lcd_psram_draw(u16* pixels, int x, int y, int width, int height) {
 	normalize_coords(&x, &y, &width, &height);
+	mark_dirty(x, y, width, height);
 
 #ifdef PICOCALC_QSPI_PSRAM
 	uint8_t *psram = (uint8_t *)PSRAM_QSPI_BASE;
@@ -189,6 +247,7 @@ static void lcd_psram_draw(u16* pixels, int x, int y, int width, int height) {
 
 static void lcd_psram_fill(u16 color, int x, int y, int width, int height) {
 	normalize_coords(&x, &y, &width, &height);
+	mark_dirty(x, y, width, height);
 
 #ifdef PICOCALC_QSPI_PSRAM
 	/* Fill tmpbuf with the color, then memcpy per row */
@@ -213,6 +272,7 @@ static void lcd_psram_fill(u16 color, int x, int y, int width, int height) {
 
 static void lcd_psram_point(u16 color, int x, int y) {
 	if (x >= 0 && y >= 0 && x < LCD_WIDTH && y < LCD_HEIGHT) {
+		mark_dirty(x, y, 1, 1);
 #ifdef PICOCALC_QSPI_PSRAM
 		*(uint16_t *)(PSRAM_QSPI_BASE + ((x + y * LCD_WIDTH) << 1)) = color;
 #else
@@ -227,6 +287,7 @@ static void lcd_psram_clear() {
 
 static void lcd_ram_draw(u16* pixels, int x, int y, int width, int height) {
 	normalize_coords(&x, &y, &width, &height);
+	mark_dirty(x, y, width, height);
 
 	for (uint32_t iy = y * LCD_WIDTH; iy < (y + height) * LCD_WIDTH; iy += LCD_WIDTH) {
 		for (uint32_t ix = x; ix < (x + width); ix++) {
@@ -237,6 +298,7 @@ static void lcd_ram_draw(u16* pixels, int x, int y, int width, int height) {
 
 static void lcd_ram_fill(u16 color, int x, int y, int width, int height) {
 	normalize_coords(&x, &y, &width, &height);
+	mark_dirty(x, y, width, height);
 
 	for (uint32_t iy = y * LCD_WIDTH; iy < (y + height) * LCD_WIDTH; iy += LCD_WIDTH) {
 		memset(framebuffer + x + iy, lcd_to8[color], width);
@@ -244,45 +306,70 @@ static void lcd_ram_fill(u16 color, int x, int y, int width, int height) {
 }
 
 static void lcd_ram_point(u16 color, int x, int y) {
-	if (x >= 0 && y >= 0 && x < LCD_WIDTH && y < LCD_HEIGHT)
-		framebuffer[(x + y * LCD_WIDTH)] = lcd_to8[color];
+	if (x >= 0 && y >= 0 && x < LCD_WIDTH && y < LCD_HEIGHT) {
+		mark_dirty(x, y, 1, 1);
+		framebuffer[x + y * LCD_WIDTH] = lcd_to8[color];
+	}
 }
 
 static void lcd_ram_clear() {
+	redraw_all = true;
 	memset(framebuffer, 0, LCD_WIDTH * LCD_HEIGHT);
 }
 
-void lcd_buffer_blit_local() {
-	if (framebuffer_mode == LCD_BUFFERMODE_DIRECT) return;
-	
-	lcd_set_region(0, 0, 319, 319);
+static void lcd_flush_rows(int left, int right, int top, int bottom) {
+	int width = right - left;
+	lcd_set_region(left, top, right - 1, bottom - 1);
 
-	if (framebuffer_mode == LCD_BUFFERMODE_PSRAM) {
-#ifdef PICOCALC_QSPI_PSRAM
-		uint8_t *psram = (uint8_t *)PSRAM_QSPI_BASE;
-		for (int y = 0; y < LCD_HEIGHT * LCD_WIDTH; y += LCD_TMPBUF_SIZE) {
-			memcpy(lcd_tmpbuf, psram + (y << 1), LCD_TMPBUF_SIZE << 1);
-			lcd_write16(lcd_tmpbuf, LCD_TMPBUF_SIZE);
-		}
-#else
-		for (int y = 0; y < LCD_HEIGHT * LCD_WIDTH; y += LCD_TMPBUF_SIZE) {
-			for (int x = 0; x < LCD_TMPBUF_SIZE; x+=10) {
-				psram_read(&psram_spi, (x+y)<<1, (uint8_t*)(lcd_tmpbuf + x), 20);
+	for (int row = top; row < bottom; ++row) {
+		int offset = row * LCD_WIDTH + left;
+		if (framebuffer_mode == LCD_BUFFERMODE_RAM) {
+			for (int x = 0; x < width; ++x) {
+				uint16_t color = lcd_to16[framebuffer[offset + x]];
+				st7789_lcd_put(LCD_PIO, lcd_sm, color >> 8);
+				st7789_lcd_put(LCD_PIO, lcd_sm, color & 0xff);
 			}
-			lcd_write16(lcd_tmpbuf, LCD_TMPBUF_SIZE);
-		}
+		} else {
+#ifdef PICOCALC_QSPI_PSRAM
+			uint8_t *psram = (uint8_t *)PSRAM_QSPI_BASE;
+			memcpy(lcd_tmpbuf, psram + (offset << 1), width << 1);
+#else
+			// The PIO driver supports up to 20 bytes per read.
+			for (int x = 0; x < width; x += 10) {
+				int count = width - x < 10 ? width - x : 10;
+				psram_read(&psram_spi, (offset + x) << 1, (uint8_t *)(lcd_tmpbuf + x), count << 1);
+			}
 #endif
-	} else if (framebuffer_mode == LCD_BUFFERMODE_RAM) {
-		uint16_t color;
-		for (size_t count = 0; count < LCD_WIDTH * LCD_HEIGHT; count++) {
-			color = lcd_to16[framebuffer[count]];
-			st7789_lcd_put(LCD_PIO, lcd_sm, color >> 8);
-			st7789_lcd_put(LCD_PIO, lcd_sm, color & 0xff);
+			lcd_write16(lcd_tmpbuf, width);
 		}
 	}
-
 	st7789_lcd_wait_idle(LCD_PIO, lcd_sm);
 	lcd_set_dc_cs(0, 1);
+}
+
+void lcd_buffer_blit_local(void) {
+	if (framebuffer_mode == LCD_BUFFERMODE_DIRECT) return;
+	if (redraw_all) {
+		lcd_flush_rows(0, LCD_WIDTH, 0, LCD_HEIGHT);
+		memset(dirty, 0, sizeof dirty);
+		redraw_all = false;
+	} else {
+		// Adjacent rows with the same span share a single LCD window.
+		for (int i = 0; i < 2; ++i) {
+			for (int row = dirty_top; row < dirty_bottom;) {
+				Span span = dirty[row][i];
+				if (!span.right) { ++row; continue; }
+				int top = row;
+				do {
+					dirty[row++][i].right = 0;
+				} while (row < dirty_bottom && dirty[row][i].left == span.left &&
+				         dirty[row][i].right == span.right);
+				lcd_flush_rows(span.left, span.right, top, row);
+			}
+		}
+	}
+	dirty_top = LCD_HEIGHT;
+	dirty_bottom = 0;
 }
 
 void lcd_draw_local(u16* pixels, int x, int y, int width, int height) {
@@ -333,6 +420,7 @@ bool lcd_buffer_enable_local(int mode) {
 		lcd_clear_ptr = &lcd_psram_clear;
 		framebuffer_mode = mode;
 		lcd_current_height = LCD_HEIGHT;
+		redraw_all = true;
 		return true;
 	} else if (mode == LCD_BUFFERMODE_RAM) {
 		if (!framebuffer) {
@@ -345,6 +433,7 @@ bool lcd_buffer_enable_local(int mode) {
 			lcd_clear_ptr = &lcd_ram_clear;
 			framebuffer_mode = mode;
 			lcd_current_height = LCD_HEIGHT;
+			redraw_all = true;
 			return true;
 		}
 	}
@@ -353,6 +442,7 @@ bool lcd_buffer_enable_local(int mode) {
 }
 
 void lcd_scroll_local(int lines) {
+	if (lines > 0 && framebuffer_mode != LCD_BUFFERMODE_DIRECT) redraw_all = true;
 	if (framebuffer_mode == LCD_BUFFERMODE_PSRAM) {
 		// Software scroll for PSRAM mode
 		// In buffer mode, 'lines' is the actual pixel delta to scroll (not cumulative)
