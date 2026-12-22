@@ -309,7 +309,8 @@ int fs_exists(const char *path) {
 }
 
 FRESULT f_open(FIL *fp, const char *path, BYTE mode) {
-	fp->f = fopen(path, (mode & FA_CREATE_ALWAYS) ? "w+b" : "rb");
+	fp->f = fopen(path, (mode & FA_CREATE_NEW) ? "w+bx" : (mode & FA_CREATE_ALWAYS) ? "w+b" : "rb");
+	if (!fp->f && errno == EEXIST) return FR_EXIST;
 	if (!fp->f) return FR_NO_FILE;
 	struct stat st;
 	fstat(fileno(fp->f), &st);
@@ -376,10 +377,20 @@ FRESULT fs_readline(FIL *fp, char **buffer, UINT *read) {
 struct lua_State { int unused; };
 
 int lua_gc(lua_State *L, int what, ...) { (void)L; (void)what; return 0; }
-int lua_getglobal(lua_State *L, const char *name) { (void)L; (void)name; return 0; }
 int lua_pcall(lua_State *L, int nargs, int nresults, int msgh) { (void)L; (void)nargs; (void)nresults; (void)msgh; return 0; }
 const char *lua_tostring(lua_State *L, int idx) { (void)L; (void)idx; return ""; }
-int luaL_dofile(lua_State *L, const char *filename) { (void)L; (void)filename; return 0; }
+int lua_gettop(lua_State *L) { (void)L; return 0; }
+void lua_settop(lua_State *L, int index) { (void)L; (void)index; }
+int lua_type(lua_State *L, int index) { (void)L; (void)index; return LUA_TSTRING; }
+int lua_load(lua_State *L, lua_Reader reader, void *data, const char *name, const char *mode) {
+	(void)name; (void)mode;
+	FILE *capture = fopen("ran.lua", "wb");
+	size_t n;
+	const char *row;
+	while ((row = reader(L, data, &n)) && n) fwrite(row, 1, n, capture);
+	fclose(capture);
+	return LUA_OK;
+}
 void lua_pre_script(lua_State *L) { (void)L; }
 void lua_post_script(lua_State *L) { (void)L; }
 

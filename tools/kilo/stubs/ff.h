@@ -10,6 +10,7 @@ typedef enum {
 typedef struct { FILE *f; long size; long written; } FIL;
 #define FA_READ 0x01
 #define FA_WRITE 0x02
+#define FA_CREATE_NEW 0x04
 #define FA_CREATE_ALWAYS 0x08
 FRESULT f_open(FIL *fp, const char *path, BYTE mode);
 FRESULT f_close(FIL *fp);
