@@ -38,6 +38,25 @@ def peak(err):
 def allocations(err):
     return int(re.search(r'heap peak (\d+) bytes in (\d+)', err).group(2))
 
+# Check the actual terminal colour of each token, including on an unnamed buffer.
+tokens = [
+    [('draw', 'g'), ('.circle(', '.'), ('colors', 'g'), ('.', '.'), ('cyan', 'a'), (')', '.')],
+    [('N_MAX', 'a'), (' ', '.'), ('=', 'o'), (' ', '.'), ('2.5', 'r'), (' ', '.'), ('+', 'o'), (' ', '.'), ('#', 'o'), ('tbl', '.')],
+    [('keys', 'g'), ('.', '.'), ('enter', 'a'), (' ', '.'), ('~=', 'o'), (' ', '.'), ('keys', 'g'), ('.wait()', '.')],
+    [('colors', 'g'), ('.fromRGB(', '.'), ('0', 'r'), (')', '.'), (' ', '.'), ('-- cyan +', 'c')],
+    [('name ', '.'), ('=', 'o'), (' ', '.'), ('"a+b"', 'm'), (' ', '.'), ('..', 'o'), (' ', '.'), ('value', '.')],
+    [('--[[ X + colors.cyan ]]', 'c')],
+]
+for filename in ('', 'TEST.LUA'):
+    script='<ENTER>'.join(''.join(word for word, _ in row) for row in tokens)
+    status, _, screen, _, _ = run(script+'<F2*4>', start=False, name=filename)
+    lines = screen.decode().splitlines()
+    for i, row in enumerate(tokens):
+        tints = ''.join(colour * len(word) for word, colour in row).rstrip('.')
+        if status or lines[i] != ''.join(word for word, _ in row) or lines[40+i] != tints:
+            fail(f'colours {filename!r}, line {i+1}: {lines[40+i]!r}, expected {tints!r}')
+print('syntax colours checked in named and unsaved buffers')
+
 # 1. each case leaves the file and the screen it is expected to
 names = sorted(n[:-5] for n in os.listdir(cases) if n.endswith('.keys'))
 scripts = {n: open(os.path.join(cases, n + '.keys')).read() for n in names}

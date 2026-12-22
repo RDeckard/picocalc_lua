@@ -191,7 +191,9 @@ static char tint_of(void) {
 		case 93: t = 'y'; break;
 		case 94: t = 'b'; break;
 		case 95: t = 'm'; break;
-		case 37: case 39: t = '.'; break;
+		case 37: t = 'o'; break;
+		case 39: t = '.'; break;
+		case 96: t = 'a'; break;
 		default: t = '?';
 	}
 	if (inverse) t = (t == '.') ? '#' : toupper(t);

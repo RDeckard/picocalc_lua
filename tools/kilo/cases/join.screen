@@ -39,17 +39,17 @@ local v8 = 56 -- line 8
 work.lua                                   19/72  87%
 1574 bytes written on disk
 cccccccccccccccccccccccccccccccccccccc
-yyyyy
+yyyyy...o
 
 cccccccccccccc
 ccccccccccccccccccc
-cc.yyyyy.........r
+cc.yyyyy.......o.r
 
-yyyyy...........mmmmm..mmmmm..mmmmmmmmm
+yyyyy.......o...mmmmm..mmmmm..mmmmmmmmm
 
-yyyyyyyy..............yyyyy.........r
-..yyy.....r........yy
-..............................rrr...yyy
+yyyyyyyy..............yyyyy.......o.r
+..yyy...o.r..o.....yy
+..........o.......o.........o.rrr...yyy
 
 
 ..yyyyyy
@@ -68,13 +68,13 @@ yyyyy.yyyyyyyy
 ..yyyyyy.yyy
 yyy
 
-yyyyy......r.ccccccccc
-yyyyy......rr.ccccccccc
-yyyyy......rr.ccccccccc
-yyyyy......rr.ccccccccc
-yyyyy......rr.ccccccccc
-yyyyy......rr.ccccccccc
-yyyyy......rr.ccccccccc
-yyyyy......rr.ccccccccc
+yyyyy....o.r.ccccccccc
+yyyyy....o.rr.ccccccccc
+yyyyy....o.rr.ccccccccc
+yyyyy....o.rr.ccccccccc
+yyyyy....o.rr.ccccccccc
+yyyyy....o.rr.ccccccccc
+yyyyy....o.rr.ccccccccc
+yyyyy....o.rr.ccccccccc
 #################################################GGGG
 

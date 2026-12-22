@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 #include <unistd.h>
 #include <time.h>
@@ -76,6 +77,8 @@ enum editorHighlight {
 	HL_KEYWORD2,
 	HL_STRING,
 	HL_NUMBER,
+	HL_CONSTANT,
+	HL_OPERATOR,
 	HL_MATCH
 };
 
@@ -86,6 +89,7 @@ enum editorMode {
 
 #define HL_HIGHLIGHT_NUMBERS (1<<0)
 #define HL_HIGHLIGHT_STRINGS (1<<1)
+#define HL_LUA (1<<2)
 
 /*** data ***/
 
@@ -187,7 +191,7 @@ struct editorSyntax HLDB[] = {
 		Lua_HL_extensions,
 		Lua_HL_keywords,
 		"--", "--[[", "]]",
-		HL_HIGHLIGHT_NUMBERS | HL_HIGHLIGHT_STRINGS
+		HL_HIGHLIGHT_NUMBERS | HL_HIGHLIGHT_STRINGS | HL_LUA
 	},
 };
 
@@ -338,6 +342,31 @@ void editorRenderRow(erow *row) {
 	E.rsize = idx;
 }
 
+// Lua has no special spelling for constants. Recognise the firmware's named
+// colours and keys only when qualified, and the usual ALL_CAPS convention.
+static int luaConstantLength(int i) {
+	const char *p = E.render + i;
+	if (!isalpha((unsigned char)*p) && *p != '_') return 0;
+	int n = 0;
+	bool upper = isupper((unsigned char)*p);
+	while (isalnum((unsigned char)p[n]) || p[n] == '_') {
+		if (islower((unsigned char)p[n])) upper = false;
+		n++;
+	}
+	if (upper && n > 1) return n;
+	const char *list = NULL;
+	if (i >= 7 && E.hl[i-7] == HL_KEYWORD2 && !memcmp(p-7, "colors.", 7))
+		list = "white orange magenta lightBlue yellow lime pink gray lightGray cyan purple blue brown green red black";
+	if (i >= 5 && E.hl[i-5] == HL_KEYWORD2 && !memcmp(p-5, "keys.", 5))
+		list = "alt leftShift rightShift control esc left up down right backspace enter capslock pause home delete end pageUp pageDown tab";
+	while (list && *list) {
+		if (!strncmp(p, list, n) && (list[n] == ' ' || !list[n])) return n;
+		list = strchr(list, ' ');
+		if (list) list++;
+	}
+	return 0;
+}
+
 int editorHighlight(int in_comment) {
 	memset(E.hl, HL_NORMAL, E.rsize);
 
@@ -355,10 +384,11 @@ int editorHighlight(int in_comment) {
 
 	int prev_sep = 1;
 	int in_string = 0;
+	bool lua = E.syntax->flags & HL_LUA;
 
 	int i = 0;
 	while (i < E.rsize) {
-		char c = E.render[i];
+		unsigned char c = E.render[i];
 		unsigned char prev_hl = (i > 0) ? E.hl[i - 1] : HL_NORMAL;
 
 		if (mcs_len && mce_len && !in_string) {
@@ -413,7 +443,7 @@ int editorHighlight(int in_comment) {
 
 		if (E.syntax->flags & HL_HIGHLIGHT_NUMBERS) {
 			if ((isdigit(c) && (prev_sep || prev_hl == HL_NUMBER)) ||
-					(c == '.' && prev_hl == HL_NUMBER)) {
+					(c == '.' && prev_hl == HL_NUMBER && (!lua || isdigit((unsigned char)E.render[i+1])))) {
 				E.hl[i] = HL_NUMBER;
 				i++;
 				prev_sep = 0;
@@ -421,15 +451,37 @@ int editorHighlight(int in_comment) {
 			}
 		}
 
+		if (lua && c && strchr("+-*/%=<>~^&|#", c)) {
+			E.hl[i++] = HL_OPERATOR;
+			prev_sep = 1;
+			continue;
+		}
+		if (lua && c == '.' && E.render[i+1] == '.') {
+			int n = E.render[i+2] == '.' ? 3 : 2;
+			memset(E.hl + i, HL_OPERATOR, n);
+			i += n;
+			prev_sep = 1;
+			continue;
+		}
+		if (lua && prev_sep) {
+			int n = luaConstantLength(i);
+			if (n) {
+				memset(E.hl + i, HL_CONSTANT, n);
+				i += n;
+				prev_sep = 0;
+				continue;
+			}
+		}
 		if (prev_sep) {
 			int j;
 			for (j = 0; keywords[j]; j++) {
+				if (keywords[j][0] != c) continue;
 				int klen = strlen(keywords[j]);
 				int kw2 = keywords[j][klen - 1] == '|';
 				if (kw2) klen--;
 
 				if (!strncmp(&E.render[i], keywords[j], klen) &&
-						is_separator(E.render[i + klen])) {
+						is_separator((unsigned char)E.render[i + klen])) {
 					memset(&E.hl[i], kw2 ? HL_KEYWORD2 : HL_KEYWORD1, klen);
 					i += klen;
 					break;
@@ -485,6 +537,8 @@ int editorSyntaxToColor(int hl) {
 		case HL_KEYWORD2: return 92;
 		case HL_STRING: return 95;
 		case HL_NUMBER: return 91;
+		case HL_CONSTANT: return 96;
+		case HL_OPERATOR: return 37;
 		case HL_MATCH: return 94;
 		default: return 37;
 	}
@@ -501,7 +555,7 @@ void editorSelectSyntaxHighlight() {
 		unsigned int i = 0;
 		while (s->filematch[i]) {
 			int is_ext = (s->filematch[i][0] == '.');
-			if ((is_ext && ext && !strcmp(ext, s->filematch[i])) ||
+			if ((is_ext && ext && !strcasecmp(ext, s->filematch[i])) ||
 					(!is_ext && strstr(E.filename, s->filematch[i]))) {
 				E.syntax = s;
 				editorUpdateSyntaxAll();
@@ -1611,6 +1665,7 @@ const char *start_editor(lua_State* L, const char* filename) {
 	lua_post_script(L);
 
 	initEditor();
+	E.syntax = &HLDB[1];
 
 	const char *err = NULL;
 	if (!editorScratch(KILO_SCRATCH_STEP)) err = "not enough memory";
