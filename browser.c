@@ -171,17 +171,96 @@ static void draw(const Browser *b, const List *lists) {
             field((b->width - 1) / 2, y, 1, "\033[94m", "|");
     draw_panel(b, &lists[0], 0, -1, true);
     draw_panel(b, &lists[1], 1, -1, true);
-    field(0, b->rows + 2, b->width, SELECT, b->width >= 50 ?
-          "Tab Swap F3 Name F4 Edit F5 Copy F6 Ren F7 Dir Esc" :
-          "Tab F4Edit F5Copy F6Ren F7Dir Esc");
+    field(0, b->rows + 2, b->width, SELECT, b->width >= 38 ?
+          "F1 Help F2 Copy F3 List F4 Edit F5 Run" : "F1Help F2Cpy F3List F4Edit F5Run");
+    field(0, b->rows + 3, b->width, CYAN, b->width >= 45 ?
+          "N New   R/F6 Rename   K/F7 Mkdir   Del Delete" :
+          "N New  R Rename  K Mkdir  Del");
 }
 
 static void status(const Browser *b, const char *style, const char *text) {
     field(0, b->rows + 1, b->width, style, text);
 }
 
-static bool input_name(const Browser *b, bool rename, char *name) {
-    const char *prompt = rename ? "Rename: " : "Mkdir: ";
+static void help(const Browser *b) {
+    static const char *const keys[] = {
+        "F1 H ?      Help",
+        "F2 Y        Copy to other pane",
+        "Enter       Open folder / edit script",
+        "F3 L        List file (read only)",
+        "F4 E        Edit script or text",
+        "F5          Run saved script",
+        "N           New file and edit",
+        "R  F6       Rename file",
+        "K  F7       Mkdir",
+        "Del         Delete file / empty folder",
+        "Y / N       Confirm / cancel",
+        "",
+        "Up / Down   Move selection",
+        "PgUp PgDn   Move one page",
+        "Home End    First / last",
+        "Tab or Left/Right   Switch panes",
+        "Backspace   Parent folder",
+        "Space       More of the file name",
+        "Esc         Cancel / exit FM",
+        NULL
+    };
+    for (int first = 0; keys[first]; ) {
+        term_clear();
+        field(0, 0, b->width, CYAN, "FM - SD card");
+        for (int row = 1; row <= b->rows + 2 && keys[first]; row++)
+            field(0, row, b->width, "", keys[first++]);
+        field(0, b->rows + 3, b->width, GOLD, keys[first] ?
+              "Any key: more   Esc: back" : "Press any key to return to FM");
+        if (keyboard_getchar() == KEY_ESC) break;
+    }
+}
+
+// Read only a screen at a time. Display control bytes as text, never ANSI.
+static const char *list_file(const Browser *b, const char *path, const char *name) {
+    FIL file;
+    FRESULT result = f_open(&file, path, FA_READ);
+    if (result != FR_OK) return fs_error_strings[result];
+
+    char line[256];
+    int width = b->width < (int)sizeof line ? b->width : (int)sizeof line - 1;
+    int col = 0;
+    do {
+        term_clear();
+        field(0, 0, b->width, CYAN, name);
+        int row = 1;
+        while (row <= b->rows + 2 && !f_eof(&file)) {
+            unsigned char ch;
+            UINT got;
+            result = f_read(&file, &ch, 1, &got);
+            if (result != FR_OK || !got) {
+                if (result == FR_OK) result = FR_DISK_ERR;
+                break;
+            }
+            if (ch == '\r') continue;
+            if (ch == '\n' || col == width) {
+                line[col] = 0;
+                field(0, row++, width, "", line);
+                col = 0;
+            }
+            if (ch != '\n') line[col++] = ch == '\t' ? ' ' : ch ? ch : '?';
+        }
+        if (result != FR_OK) break;
+        if (col && row <= b->rows + 2) {
+            line[col] = 0;
+            field(0, row, width, "", line);
+            col = 0;
+        }
+        if (!f_size(&file)) field(0, 1, width, "", "(empty file)");
+        field(0, b->rows + 3, b->width, GOLD, !col && f_eof(&file) ?
+              "End - any key to return" : "Any key: next page   Esc: back");
+        if (keyboard_getchar() == KEY_ESC) break;
+    } while (col || !f_eof(&file));
+    f_close(&file);
+    return result == FR_OK ? NULL : fs_error_strings[result];
+}
+
+static bool input_name(const Browser *b, const char *prompt, char *name) {
     int len = 0, start = strlen(prompt), room = b->width - start;
     field(0, b->rows + 1, start, GOLD, prompt);
     for (;;) {
@@ -248,58 +327,189 @@ static const char *move_cursor(const Browser *b, List *list, int key) {
     return NULL;
 }
 
-static const char *modify(Browser *b, List *lists, int key) {
+// Keep the end of the name and the confirmation visible even on narrow screens.
+static bool confirm(const Browser *b, const char *verb, const char *path) {
+    const char suffix[] = "? [Y/N]";
+    int start = strlen(verb), end = b->width - (int)strlen(suffix);
+    if (start + 4 > end) {
+        status(b, GOLD, verb);
+        field(0, b->rows + 2, b->width, GOLD, tail(path, b->width));
+        field(0, b->rows + 3, b->width, GOLD, suffix);
+    } else {
+        status(b, GOLD, verb);
+        if ((int)strlen(path) > end - start) {
+            field(start, b->rows + 1, 3, GOLD, "...");
+            start += 3;
+        }
+        int room = end - start;
+        const char *visible = tail(path, room);
+        field(start, b->rows + 1, room, GOLD, visible);
+        field(start + strlen(visible), b->rows + 1, strlen(suffix), GOLD, suffix);
+    }
+    // A held Y (the copy shortcut) must not also approve replacement.
+    keyboard_flush();
+    bool wait_y = keyboard_getstate('y') || keyboard_getstate('Y');
+    for (;;) {
+        input_event_t e = keyboard_wait_ex(true, false);
+        bool yes = e.code == 'y' || e.code == 'Y';
+        if (yes && e.state == KEY_STATE_RELEASED) wait_y = false;
+        if (e.state != KEY_STATE_PRESSED) continue;
+        if (yes && !wait_y) return true;
+        if (e.code == 'n' || e.code == 'N' || e.code == KEY_ESC || e.code == KEY_ENTER)
+            return false;
+    }
+}
+
+// Use unused 8.3 names for a complete replacement and for rollback. Never
+// truncate the destination or take over a previous recovery file.
+static const char *spare_name(const char *dir, const char *ext, char *path) {
+    char name[] = "~FM00.TMP";
+    strcpy(name + 6, ext);
+    for (int i = 0; i < 100; ++i) {
+        name[3] = '0' + i / 10;
+        name[4] = '0' + i % 10;
+        if (!join(path, dir, name)) return "Path too long";
+        FRESULT result = f_stat(path, NULL);
+        if (result == FR_NO_FILE) return NULL;
+        if (result != FR_OK) return fs_error_strings[result];
+    }
+    return "No free temporary name";
+}
+
+static const char *copy_to(const Browser *b, const char *src, const char *dir, const char *name) {
+    char dest[FF_MAX_LFN + 1], block[512];
+    if (!join(dest, dir, name)) return "Path too long";
+    FILINFO info;
+    FRESULT result = f_stat(dest, &info);
+    if (result == FR_NO_FILE) {
+        status(b, GOLD, "Copying...");
+        return fs_copy_file(src, dest, block, sizeof block);
+    }
+    if (result != FR_OK) return fs_error_strings[result];
+    if (info.fattrib & AM_DIR) return "Cannot overwrite a folder";
+    if (info.fattrib & AM_RDO) return "Read-only file";
+    // A short FAT alias may refer to a different long file name.
+    if (strcasecmp(info.fname, name)) return "Name conflicts with a FAT alias";
+    if (!join(dest, dir, info.fname)) return "Path too long";
+    if (!confirm(b, "Overwrite ", dest)) return "Copy cancelled";
+
+    char temp[FF_MAX_LFN + 1], old[FF_MAX_LFN + 1];
+    const char *error = spare_name(dir, "TMP", temp);
+    if (!error) error = spare_name(dir, "BAK", old);
+    if (error) return error;
+    status(b, GOLD, "Copying...");
+    error = fs_copy_file(src, temp, block, sizeof block);
+    if (error) return error;
+    result = f_rename(dest, old);
+    if (result == FR_OK) {
+        result = f_rename(temp, dest);
+        if (result == FR_OK)
+            return f_unlink(old) == FR_OK ? NULL : "Copied. Backup left in ~FM*.BAK";
+        if (f_rename(old, dest) != FR_OK)
+            return "Copy failed. Check ~FM*.BAK and ~FM*.TMP";
+    }
+    if (f_unlink(temp) != FR_OK) return "Copy failed. Check ~FM*.TMP";
+    return fs_error_strings[result];
+}
+
+static const char *modify(Browser *b, List *lists, int key, char *path) {
     Location *here = &b->side[b->active], *there = &b->side[1 - b->active];
     const char *item = current(&lists[b->active]);
-    bool copy = key == KEY_F5, rename = key == KEY_F6;
-    char src[FF_MAX_LFN + 1], dest[FF_MAX_LFN + 1], name[FF_LFN_BUF + 1];
-
-    if (copy || rename) {
-        if (*item != ' ') return "Select a file";
+    bool copy = key == KEY_F2, rename = key == KEY_F6, del = key == KEY_DELETE;
+    char src[FF_MAX_LFN + 1], name[FF_LFN_BUF + 1];
+    const char *message;
+    if (copy || rename || del) {
+        if (del) {
+            if (!*item || !strcmp(item, "/..")) return "Select a file or empty folder";
+        } else if (*item != ' ') return "Select a file";
         if (!join(src, here->dir, item + 1)) return "Path too long";
     }
     if (copy) {
+        // Both absolute paths are built only from the names returned by readdir.
         if (!strcasecmp(here->dir, there->dir)) return "Same folder";
-        if (!join(dest, there->dir, item + 1)) return "Path too long";
-        status(b, GOLD, "Copying...");
-        char block[512];
-        const char *error = fs_copy_file(src, dest, block, sizeof block);
+        const char *error = copy_to(b, src, there->dir, item + 1);
         if (error) return error;
+        message = "Copied";
+    } else if (del) {
+        if (*item == '/') {
+            size_t n = strlen(src);
+            if (!strncasecmp(src, there->dir, n) && there->dir[n] == '/')
+                return "Folder open in other pane";
+        }
+        if (!confirm(b, "Delete ", src)) return "Delete cancelled";
+        // FatFs refuses non-empty directories. No recursive deletion.
+        FRESULT result = f_unlink(src);
+        if (*item == '/' && result == FR_DENIED) return "Folder not empty or protected";
+        if (result != FR_OK) return fs_error_strings[result];
+        message = "Deleted";
     } else {
-        if (!input_name(b, rename, name)) return NULL;
+        bool create = key == 'n';
+        const char *prompt = create ? "New file: " : rename ? "Rename: " : "Mkdir: ";
+        if (!input_name(b, prompt, name)) return "Cancelled";
         int n = strlen(name);
         if (!n || name[0] == ' ' || name[n - 1] == ' ' || name[n - 1] == '.' ||
             strpbrk(name, "\\/:*?\"<>|")) return "Invalid name";
-        if (!join(dest, here->dir, name)) return "Path too long";
-        // FatFs permits renaming a file onto an alias of itself.
-        FRESULT result = f_stat(dest, NULL);
-        if (result == FR_OK) return "Already exists";
+        if (!join(path, here->dir, name)) return "Path too long";
+        FILINFO info;
+        FRESULT result = f_stat(path, &info);
+        if (result == FR_OK) {
+            if (create && !(info.fattrib & AM_DIR)) return "Already exists - use F4 to edit";
+            return "Already exists";
+        }
         if (result != FR_NO_FILE) return fs_error_strings[result];
-        result = rename ? f_rename(src, dest) : f_mkdir(dest);
+        if (create) {
+            FIL file;
+            result = f_open(&file, path, FA_WRITE | FA_CREATE_NEW);
+            if (result == FR_OK) result = f_close(&file);
+            message = NULL;
+        } else {
+            result = rename ? f_rename(src, path) : f_mkdir(path);
+            message = rename ? "Renamed" : "Folder created";
+        }
         if (result != FR_OK) return fs_error_strings[result];
     }
 
-    // Refresh both panes, even when both show the same directory.
-    for (int i = 0; i < 2; i++) remember(&b->side[i], &lists[i]);
-    if (!copy) {
+    // Remember both cursors for a redraw or for the return from Kilo.
+    if (del) {
+        for (int i = 0; i < 2; ++i) {
+            Location *loc = &b->side[i];
+            if (!strcmp(loc->dir, here->dir) && !strcmp(loc->selected, item + 1))
+                loc->selected[0] = 0;
+        }
+    } else if (!copy) {
         if (rename && !strcmp(here->dir, there->dir) && !strcmp(there->selected, item + 1))
             strcpy(there->selected, name);
         strcpy(here->selected, name);
     }
-    const char *error = load(&lists[0], &b->side[0], 0);
-    const char *other = load(&lists[1], &b->side[1], 0);
-    draw(b, lists);
-    if (error || other) return error ? error : other;
-    return copy ? "Copied" : rename ? "Renamed" : "Folder created";
+    return message;
 }
 
-// Return a full path for Kilo, or false for Esc. The lists only live here.
-static bool pick(Browser *b, List *lists, char *path, const char *message) {
+typedef enum { EXIT_FM, EDIT_FILE, RUN_FILE } Action;
+
+static int shortcut(int key) {
+    switch (key) {
+        case 'h': case 'H': case '?': return KEY_F1;
+        case 'l': case 'L': return KEY_F3;
+        case 'e': case 'E': return KEY_F4;
+        case 'y': case 'Y': return KEY_F2;
+        case 'r': case 'R': return KEY_F6;
+        case 'k': case 'K': return KEY_F7;
+        case 'N': return 'n';
+        default: return key;
+    }
+}
+
+static const char *reload(Browser *b, List *lists, const char *message) {
     for (int i = 0; i < 2; ++i) {
         const char *error = load(&lists[i], &b->side[i], 0);
         if (error) message = error;
     }
     draw(b, lists);
+    return message;
+}
+
+static Action pick(Browser *b, List *lists, char *path, const char *message) {
+    message = reload(b, lists, message);
     int offset = 0;
     for (;;) {
         int side = b->active;
@@ -311,36 +521,51 @@ static bool pick(Browser *b, List *lists, char *path, const char *message) {
         else status(b, "", name + offset);
         message = NULL;
 
-        int key = keyboard_getchar();
-        if (key == KEY_ESC) return false;
-        if (key == KEY_F3) {
+        int key = shortcut(keyboard_getchar());
+        if (key == KEY_ESC) return EXIT_FM;
+        if (key == KEY_SPACE) {
             offset += b->width - 1;
             if (offset >= (int)strlen(name)) offset = 0;
             continue;
         }
         offset = 0;
-        if (key == KEY_TAB || key == KEY_LEFT || key == KEY_RIGHT) {
+        if (key == KEY_F1) {
+            help(b);
+            draw(b, lists);
+        } else if (key == KEY_TAB || key == KEY_LEFT || key == KEY_RIGHT) {
             b->active = key == KEY_TAB ? 1 - side : key == KEY_RIGHT;
             if (side != b->active) {
                 for (int i = 0; i < 2; i++)
                     draw_panel(b, &lists[i], i, b->split ? lists[i].pos : -1, false);
             }
-        } else if (key == KEY_F5 || key == KEY_F6 || key == KEY_F7) {
-            message = modify(b, lists, key);
+        } else if (key == KEY_F2 || key == KEY_F6 || key == KEY_F7 ||
+                   key == KEY_DELETE || key == 'n') {
+            for (int i = 0; i < 2; ++i) remember(&b->side[i], &lists[i]);
+            message = modify(b, lists, key, path);
+            if (key == 'n' && !message) return EDIT_FILE;
+            message = reload(b, lists, message);
         } else if ((key == KEY_BACKSPACE && strcmp(loc->dir, "/")) ||
                    (key == KEY_ENTER && *item == '/')) {
             message = change_folder(loc, list, key == KEY_BACKSPACE ? ".." : name);
             draw_panel(b, list, side, -1, false);
-        } else if ((key == KEY_ENTER || key == KEY_F4) && *item) {
+        } else if (key == KEY_F3) {
+            if (*item != ' ') message = "Select a file to list";
+            else if (!join(path, loc->dir, name)) message = "Path too long";
+            else {
+                message = list_file(b, path, name);
+                draw(b, lists);
+            }
+        } else if (key == KEY_ENTER || key == KEY_F5 || key == KEY_F4) {
             const char *ext = strrchr(name, '.');
-            bool text = ext && (!strcasecmp(ext, ".txt") || !strcasecmp(ext, ".md"));
-            if (*item == '/' || (!b->script(name) && !(key == KEY_F4 && text))) {
-                message = "Select a script or F4 on a text file";
+            bool text = !ext || !strcasecmp(ext, ".txt") || !strcasecmp(ext, ".md");
+            if (*item != ' ' || (!b->script(name) && !(key == KEY_F4 && text))) {
+                message = key == KEY_F5 ? "Select a script to run" :
+                          "Select a script or F4 on a text file";
             } else if (!join(path, loc->dir, name)) {
                 message = "Path too long";
             } else {
-                for (int i = 0; i < 2; i++) remember(&b->side[i], &lists[i]);
-                return true;
+                for (int i = 0; i < 2; ++i) remember(&b->side[i], &lists[i]);
+                return key == KEY_F5 ? RUN_FILE : EDIT_FILE;
             }
         } else if (!list->count && key == KEY_HOME) {
             message = load(list, loc, 0);
@@ -351,12 +576,13 @@ static bool pick(Browser *b, List *lists, char *path, const char *message) {
     }
 }
 
-void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char *)) {
+void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char *),
+                void (*run)(const char *)) {
     Browser b = {.side = {{.dir = "/"}, {.dir = "/"}}, .script = is_script};
     const char *message = NULL;
     for (;;) {
         b.width = term_get_width();
-        b.rows = term_get_height() - 3;
+        b.rows = term_get_height() - 4;
         b.split = b.width >= 48;
         if (b.width < 12 || b.rows < 1) {
             write_text("Screen too small\n");
@@ -368,10 +594,19 @@ void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char 
             return;
         }
         char path[FF_MAX_LFN + 1];
-        bool open = pick(&b, lists, path, message);
+        Action action = pick(&b, lists, path, message);
         free(lists);
         term_clear();
-        if (!open) return;
-        message = edit(path);
+        if (action == EXIT_FM) return;
+        if (action == EDIT_FILE) {
+            message = edit(path);
+        } else {
+            keyboard_flush();
+            run(path);
+            field(0, term_get_height() - 1, term_get_width(), GOLD, "Press any key to return to FM");
+            keyboard_flush();
+            keyboard_wait_ex(true, true);
+            message = NULL;
+        }
     }
 }

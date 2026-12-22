@@ -235,13 +235,27 @@ static const char *browse_edit(const char *path) {
 	return error;
 }
 
+static void browse_run(const char *path) {
+	int top = lua_gettop(L);
+	lua_pre_script(L);
+	int status = luaL_loadfilex(L, path, "t");
+	if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
+	if (status != LUA_OK) {
+		const char *msg = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : NULL;
+		fprintf(stderr, "%s\n", msg ? msg : "Lua error");
+	}
+	lua_settop(L, top);
+	lua_post_script(L);
+}
+
 // one line typed at the prompt: compiled, run, and its results printed
 static int prompt_line(lua_State *L) {
 	const char *line = lua_touserdata(L, 1);
 	lua_settop(L, 0);
-	if (!strcmp(line, "browser") || !strcmp(line, "browser()")) {
+	if (!strcmp(line, "fm") || !strcmp(line, "fm()") ||
+	    !strcmp(line, "browser") || !strcmp(line, "browser()")) {
 		lua_post_script(L);
-		sd_browser(is_script, browse_edit);
+		sd_browser(is_script, browse_edit, browse_run);
 		return 0;
 	}
 

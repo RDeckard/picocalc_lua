@@ -36,19 +36,28 @@ A card set up by v0.8.0 or earlier is brought to this layout the first time it s
 
 ## Browse the SD card
 
-Type `browser` at the built-in `lua>` prompt. Both panes start at the SD root. Choose a destination on the right, then press **Tab** to return to the left and select a file. **F5** copies it to the other folder. The browser refuses to overwrite an existing name or copy a folder.
+Type `fm` at the built-in `lua>` prompt. The old `browser` command still works. Both panes start at the SD root. To copy a file, open the destination folder on the right, press **Tab**, select the file on the left and press **F2**.
 
 | Key | Action |
 |---|---|
+| F1, H or ? | Show the key guide. Press any key to return. |
 | Tab or ← / → | Switch panes. Below 48 columns only the active pane is visible. |
-| ↑ / ↓, PgUp / PgDn | Move through the list. Large folders are sorted in batches. |
-| Enter | Open a folder or a Lua script. Choose `..` or press Backspace to go up. |
-| F3 | Read the next part of a long name on the detail line. |
-| F4 | Edit a script, `.txt` or `.md` file in Kilo. |
-| F6 / F7 | Rename a file or create a folder here. Enter a single name, or press Esc to cancel. |
-| Esc | Return to the prompt. |
+| ↑ / ↓, PgUp / PgDn, Home / End | Move through the list. Large folders are sorted in batches. |
+| Enter | Open a folder or edit a Lua script. Choose `..` or press Backspace to go up. |
+| F2 or Y | Copy a file to the other folder. Only Y confirms replacement. |
+| F3 or L | Read a file a page at a time. Press Esc to return early. |
+| F4 or E | Edit a script, a text file (`.txt`, `.md`) or a file without an extension in Kilo. |
+| F5 | Run the selected Lua script from SD. Press a key when it finishes to return to FM. |
+| N | Create an empty file and edit it. Include the extension, e.g. `hello.lua`. Use F4 for an existing file. |
+| R or F6 | Rename a file. |
+| K or F7 | Make a directory in this pane. |
+| Del | Delete a file or empty folder after confirmation. |
+| Space | Show the next part of a long name. |
+| Esc | Cancel or leave FM. |
 
-In Kilo, **F1** saves, **F5** runs the code and **F2** returns to both selections. Browser paths are limited to 255 bytes, including the leading slash.
+Press **N** or **Esc** at a confirmation to keep the original. Replacing a file needs space for a second copy. Paths can be up to 255 bytes including the leading slash.
+
+In Kilo, **F1** saves, **F5** runs the current text including unsaved edits and **F2** returns to both selections.
 
 This works without any shell files on the card. The optional SD shell still has its own single-pane browser. Type `exit` there to reach `lua>`.
 
