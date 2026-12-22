@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <string.h>
 
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
@@ -86,29 +87,69 @@ void draw_rect_local(i16 x, i16 y, i16 width, i16 height, Color color) {
 	draw_horizontal_line(x, x + width, y + height - 1, color);
 }
 
-void draw_sprite_local(i16 x, i16 y, Spritesheet* sprite, u8 spriteid, u8 flip) {
-	if (x <= -sprite->width || y <= -sprite->height || x >= LCD_WIDTH || y >= LCD_HEIGHT) return;
-	
-	i16 x_source = 0; // clip left
-	if (x < 0) { x_source = -x; x = 0; }	
-	i16 y_source = 0; // clip top
-	if (y < 0) { y_source = -y; y = 0; }
-	i16 w_stop = sprite->width - x_source; // clip right
-	if (x + w_stop > LCD_WIDTH) w_stop = LCD_WIDTH - x;
-	i16 h_stop = sprite->height - y_source; // clip bottom
-	if (y + h_stop > LCD_HEIGHT) h_stop = LCD_HEIGHT - y;
+// A solid rectangle needs one LCD window. A masked one can only overwrite
+// the visible runs in each row, or it would erase the background.
+static void draw_sprite_rows(int x, int y, Color *pixels, int width, int rows, Color mask) {
+	int count = width * rows;
+	int i = 0;
+	while (i < count && pixels[i] != mask) ++i;
+	if (i == count) {
+		lcd_draw_local(pixels, x, y, width, rows);
+		return;
+	}
 
-	int y_offset;
-	int spr_offset = sprite->width * sprite->height * (spriteid % sprite->count);
-	Color c;
-	for (int j = 0; j < h_stop; j++) {
-		if (flip & DRAW_MIRROR_V) y_offset = (sprite->height - 1 - j - y_source) * sprite->width;
-		else y_offset = (j + y_source) * sprite->width;
-		for (int i = 0; i < w_stop; i++) {
-			if (flip & DRAW_MIRROR_H) c = sprite->bitmap[spr_offset + y_offset + (sprite->width - 1 - i - x_source)];
-			else c = sprite->bitmap[spr_offset + y_offset + i + x_source];
-			if (c != sprite->mask) draw_point(x + i, y + j, c);
+	for (int j = 0; j < rows; ++j, pixels += width) {
+		int col = 0;
+		while (col < width) {
+			while (col < width && pixels[col] == mask) ++col;
+			int first = col;
+			while (col < width && pixels[col] != mask) ++col;
+			int len = col - first;
+			if (len == 1) lcd_point_local(pixels[first], x + first, y + j);
+			else if (len) lcd_draw_local(pixels + first, x + first, y + j, len, 1);
 		}
+	}
+}
+
+void draw_sprite_local(i16 x, i16 y, Spritesheet* sprite, u8 spriteid, u8 flip) {
+	int stride = sprite->width;
+	if (stride <= 0 || sprite->height <= 0 || !sprite->count) return;
+	if (x <= -stride || y <= -sprite->height || x >= LCD_WIDTH || y >= LCD_HEIGHT) return;
+
+	int sx = x < 0 ? -x : 0;
+	int sy = y < 0 ? -y : 0;
+	x += sx;
+	y += sy;
+	int width = stride - sx;
+	int height = sprite->height - sy;
+	if (width > LCD_WIDTH - x) width = LCD_WIDTH - x;
+	if (height > LCD_HEIGHT - y) height = LCD_HEIGHT - y;
+
+	Color *tile = sprite->bitmap + stride * sprite->height * (spriteid % sprite->count);
+	if (!flip && width == stride) {
+		draw_sprite_rows(x, y, tile + sy * stride, width, height, sprite->mask);
+		return;
+	}
+
+	// Pack clipped or mirrored rows in display order. Core 0 finishes each
+	// draw before reusing the LCD scratch buffer. No sprite-sized allocation.
+	int capacity = LCD_TMPBUF_SIZE / width;
+	for (int top = 0; top < height; ) {
+		int rows = height - top;
+		if (rows > capacity) rows = capacity;
+		for (int j = 0; j < rows; ++j) {
+			int src_y = sy + top + j;
+			if (flip & DRAW_MIRROR_V) src_y = sprite->height - 1 - src_y;
+			Color *src = tile + src_y * stride;
+			Color *dst = lcd_tmpbuf + j * width;
+			if (flip & DRAW_MIRROR_H) {
+				for (int i = 0; i < width; ++i) dst[i] = src[stride - 1 - sx - i];
+			} else {
+				memcpy(dst, src + sx, width * sizeof(Color));
+			}
+		}
+		draw_sprite_rows(x, y + top, lcd_tmpbuf, width, rows, sprite->mask);
+		top += rows;
 	}
 }
 
@@ -373,6 +414,7 @@ int draw_fifo_receiver(uint32_t message) {
 			x2 = multicore_fifo_pop_blocking_inline();
 			y2 = multicore_fifo_pop_blocking_inline();
 			draw_sprite_local((i16)x1, (i16)y1, (Spritesheet*)c1, (u8)x2, (u8)y2);
+			multicore_fifo_push_blocking_inline(1);
 			return 1;
 
 		default:

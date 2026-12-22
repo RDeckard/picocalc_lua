@@ -157,5 +157,7 @@ static inline void draw_sprite(i16 x, i16 y, Spritesheet* sprite, u8 spriteid, u
 		multicore_fifo_push_blocking_inline((uint32_t)sprite);
 		multicore_fifo_push_blocking_inline((uint32_t)spriteid);
 		multicore_fifo_push_blocking_inline((uint32_t)flip);
+		// The caller may modify or collect the bitmap as soon as blit returns.
+		(void)multicore_fifo_pop_blocking_inline();
 	}
 }

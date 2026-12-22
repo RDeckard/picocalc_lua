@@ -84,7 +84,7 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 	- [`polygon(points, color)`](#polygonpoints-color)
 	- [`polygonFill(points, color)`](#polygonfillpoints-color)
 	- [`triangle(c1, x1, y1, c2, x2, y2, c3, x3, y3)`](#trianglec1-x1-y1-c2-x2-y2-c3-x3-y3)
-	- [`enableBuffer(mode, [dirty])`](#enablebuffermode-dirty)
+	- [`enableBuffer(mode)`](#enablebuffermode)
 	- [`blitBuffer()`](#blitbuffer)
 	- [`getBufferMode()`](#getbuffermode)
 	- [`loadBMPSprites(filename, [width], [height], [mask])`](#loadbmpspritesfilename-width-height-mask)
@@ -796,13 +796,13 @@ Draw a triangle with each vertex shaded by a different color
 2. `x3 : number` - The horizontal position of the third vertex in pixels
 3. `y3 : number` - The vertical position of the third vertex in pixels
 
-## `enableBuffer(mode, [dirty])`
+## `enableBuffer(mode)`
 Enables or disables a framebuffer mode. While the framebuffer is enabled, no drawing functions will be reflected on the screen until the framebuffer is blitted, or the framebuffer is disabled. Valid mode values:
 - `0`: Direct LCD drawing (disable framebuffer)
-- `1`: PSRAM, slower access but does not use system RAM
+- `1`: PSRAM, stores the pixel data outside system RAM
 - `2`: RAM, faster than PSRAM but with lower color depth (RGB565 is converted to RGB233 automatically) and uses ~100KB of RAM
 
-The RAM framebuffer is dynamically allocated when enabled and freed when disabled.
+The RAM framebuffer is dynamically allocated when enabled and freed when disabled. The driver also reserves 2.5 KiB of system RAM to track changes in either buffer mode.
 
 **Parameters**
 1. `mode : integer | boolean` - The framebuffer mode to enable, boolean values are accepted for enabling PSRAM (legacy)
@@ -811,13 +811,15 @@ The RAM framebuffer is dynamically allocated when enabled and freed when disable
 1. `boolean` - Whether or not setting the mode was successful
 
 ## `blitBuffer()`
-Blit the contents of the framebuffer to the screen
+Send pending drawing to the display. The first call after enabling a buffer, a full clear or a scroll transfers the whole frame. After that, only touched rows are sent. Two distant sprites can share a row without transferring the gap between them. The driver tracks up to two spans per row and merges nearby writes. Calling `blitBuffer()` twice without drawing sends nothing the second time.
+
+For a moving sprite, clear the screen once. On each step, restore the previous background, draw the sprite at its new position and call `draw.blitBuffer()`. A full-screen clear on every step forces a full transfer.
 
 ## `getBufferMode()`
 Gets the framebuffer mode currently active
 
 **Returns**
-1. `integer` - `0` for direct drawing, `1` for PSRAM, `2` for RAM, as passed to [`enableBuffer`](#enablebuffermode-dirty)
+1. `integer` - `0` for direct drawing, `1` for PSRAM, `2` for RAM, as passed to [`enableBuffer`](#enablebuffermode)
 
 ## `loadBMPSprites(filename, [width], [height], [mask])`
 Loads a spritesheet to memory for blitting sprites to the screen. Formats supported are 24bit and 32bit BMP, sprites are indexed top left to bottom right as an atlas
@@ -853,7 +855,7 @@ Creates an empty spritesheet in memory, with every pixel black, to be filled in 
 1. `spritesheet` - Spritesheet object
 
 ## `Spritesheet:blit(x, y, [id], [flip])`
-Blits a sprite from a spritesheet onto the screen
+Draws a sprite at the given position. If a framebuffer is enabled, use `draw.blitBuffer()` to show the result. You can modify or close the spritesheet as soon as this call returns.
 
 **Parameters**
 1. `x : number` - The horizontal position on the screen to blit the sprite to
