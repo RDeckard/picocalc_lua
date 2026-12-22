@@ -187,6 +187,7 @@ void keyboard_set_screenshot_callback(keyboard_callback_t callback);
 void keyboard_set_idle_callback(keyboard_callback_t callback);
 unsigned char keyboard_getstate(unsigned char code);
 bool keyboard_key_available();
+bool keyboard_has_key(bool nomod, bool onlypressed);
 void keyboard_flush();
 
 #define keyboard_wait() keyboard_wait_ex(false, false)
