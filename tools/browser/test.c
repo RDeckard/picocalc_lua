@@ -11,6 +11,8 @@
 #include "diskio.h"
 
 static FATFS fs;
+WORD fs_mount_id(void) { return fs.id; }
+const char *term_fkey(int number) { return number == 1 ? "fm" : NULL; }
 static bool fail_write;
 static unsigned char disk[8192][512];
 char *fs_error_strings[20] = {[FR_DISK_ERR] = "I/O error", [FR_NO_PATH] = "No path"};
@@ -114,7 +116,10 @@ input_event_t keyboard_wait_ex(bool nomod, bool pressed) {
 }
 
 static const char *expected;
-static bool script(const char *name) { return !strcasecmp(name, "demo.run"); }
+static bool script(const char *name) {
+    const char *ext = strrchr(name, '.');
+    return ext && !strcasecmp(ext, ".run");
+}
 static const char *edit(const char *path) {
     assert(expected && !strcmp(path, expected));
     expected = NULL;
@@ -308,5 +313,37 @@ int main(void) {
     check_file("demo.run");
     assert(f_stat("out/demo.run", &st) == FR_OK && st.fsize == 0);
     assert(f_stat("out/~FM00.TMP", NULL) == FR_NO_FILE);
+    // Prompt keys share FM's viewer and Kilo. The selected path is tied
+    // to the current card and follows a rename, never a delete.
+    format();
+    create("demo.run", sizeof data);
+    fm_remember("demo.run");
+    next = (Step[]){{KEY_SPACE, "@2 F1 fm"}, {0, NULL}};
+    fm_prompt(1, script, edit, run);
+    assert(!next->key);
+    next = (Step[]){{KEY_ESC, "@0 /demo.run"}, {0, NULL}};
+    fm_prompt(3, script, edit, run);
+    assert(!next->key);
+    expected = "/demo.run";
+    fm_prompt(4, script, edit, run);
+    assert(!expected);
+    expected = "!/demo.run";
+    fm_prompt(5, script, edit, run);
+    assert(!expected);
+    PLAY(NULL, TYPE('r'), TYPE('x'), KEY(ENTER), {KEY_ESC, "Renamed"});
+    expected = "/x";
+    fm_prompt(4, script, edit, run);
+    assert(!expected);
+    PLAY(NULL, KEY(DELETE), TYPE('y'), {KEY_ESC, "Deleted"});
+    expected = "";
+    fm_prompt(4, script, edit, run);
+    assert(!expected);
+    create("demo.run", sizeof data);
+    fm_remember("/demo.run");
+    format();
+    create("demo.run", sizeof data);
+    next = (Step[]){{KEY_ESC, "demo.run"}, {0, NULL}};
+    fm_prompt(5, script, edit, run);
+    assert(!next->key);
     puts("PASS FM: navigation, help, run, list, edit, mkdir, rename, delete, copy, recovery, full card");
 }

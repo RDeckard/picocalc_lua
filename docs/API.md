@@ -10,6 +10,7 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 	- [`freeMemory()`](#freememory)
 	- [`stackFree()`](#stackfree)
 	- [`totalMemory()`](#totalmemory)
+	- [`fkey(number[, command])`](#fkeynumber-command)
 	- [`autoStandby([seconds])`](#autostandbyseconds)
 	- [`reset()`](#reset)
 	- [`bootsel()`](#bootsel)
@@ -227,6 +228,15 @@ Returns the amount of total system memory
 
 **Returns**
 1. `number` - Amount of memory in bytes
+
+## `fkey(number[, command])`
+Read or set one of the five [prompt shortcuts](Getting%20Started.md#prompt-shortcuts). The number ranges from 1 to 5. The command can contain up to 255 printable ASCII characters. A single key press executes the line. An empty string or `nil` restores the default. Returns the assigned string, or `nil` for the default.
+
+```lua
+sys.fkey(1, "fm")
+sys.fkey(1)
+sys.fkey(1, nil)
+```
 
 ## `autoStandby([seconds])`
 Returns the idle timeout in seconds for the built-in prompt and editor. Supply an integer from 0 to 86400 to set it for this session. Zero disables automatic standby. The default is 300. For a setting that survives a restart, call `sys.autoStandby(600)` in `lua/main.lua` with your preferred delay.

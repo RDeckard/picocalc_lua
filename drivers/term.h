@@ -42,4 +42,7 @@ bool term_get_blinking_cursor();
 void term_set_blinking_cursor(bool enabled);
 void term_cursor_service();
 void term_blit(const char* text, const char* fg, const char* bg);
+const char *term_fkey(int number);
+const char *term_set_fkey(int number, const char *command, size_t length);
+// With prompt history, a negative result requests that built-in F-key.
 int term_readline(const char* prompt, char* buffer, int max_length, history_t* history);

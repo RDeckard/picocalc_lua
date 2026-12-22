@@ -281,6 +281,30 @@ static bool join(char *path, const char *dir, const char *name) {
     return true;
 }
 
+// Remember a data path, never a line of source constructed from an SD name.
+// An absolute path and mount ID prevent reusing it on a different card.
+static char recent[FF_MAX_LFN + 1];
+static WORD recent_mount;
+
+void fm_remember(const char *path) {
+    if (path == recent) return;
+    if (!path || !*path) {
+        recent[0] = 0;
+        return;
+    }
+    const char *prefix = path[0] == '/' ? "" : "/";
+    if (!join(recent, prefix, path)) recent[0] = 0;
+    recent_mount = fs_mount_id();
+}
+
+static bool recent_exists(void) {
+    FILINFO info;
+    if (*recent && f_stat(recent, &info) == FR_OK && !(info.fattrib & AM_DIR) &&
+        recent_mount == fs_mount_id()) return true;
+    recent[0] = 0;
+    return false;
+}
+
 static const char *change_folder(Location *loc, List *list, const char *name) {
     Location next = *loc;
     if (!strcmp(name, "..")) {
@@ -441,6 +465,7 @@ static const char *modify(Browser *b, List *lists, int key, char *path) {
         FRESULT result = f_unlink(src);
         if (*item == '/' && result == FR_DENIED) return "Folder not empty or protected";
         if (result != FR_OK) return fs_error_strings[result];
+        if (!strcasecmp(src, recent)) fm_remember(NULL);
         message = "Deleted";
     } else {
         bool create = key == 'n';
@@ -468,6 +493,8 @@ static const char *modify(Browser *b, List *lists, int key, char *path) {
         }
         if (result != FR_OK) return fs_error_strings[result];
     }
+
+    if (rename && !strcasecmp(src, recent)) fm_remember(path);
 
     // Remember both cursors for a redraw or for the return from Kilo.
     if (del) {
@@ -602,11 +629,66 @@ void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char 
             message = edit(path);
         } else {
             keyboard_flush();
+            fm_remember(path);
             run(path);
             field(0, term_get_height() - 1, term_get_width(), GOLD, "Press any key to return to FM");
             keyboard_flush();
             keyboard_wait_ex(true, true);
             message = NULL;
         }
+    }
+}
+
+static void prompt_help(int width, int height) {
+    static const char *const defaults[] = {
+        "Help", "FM - SD card", "List last file", "Edit last file / new", "Run saved script"
+    };
+    term_clear();
+    field(0, 0, width, CYAN, "Prompt keys - empty line");
+    for (int i = 0; i < 5; ++i) {
+        const char *command = term_fkey(i + 1);
+        char key[] = {'F', '1' + i, 0};
+        field(0, 2 + i, 3, GOLD, key);
+        field(3, 2 + i, width - 3, "", command ? command : defaults[i]);
+    }
+    field(0, 8, width, CYAN, "Last file on SD");
+    field(0, 9, width, "", *recent ? tail(recent, width) : "(none)");
+    if (height >= 14) {
+        field(0, 11, width, "", "F3/F5 open FM if no file is selected.");
+        field(0, 12, width, "", "Type fkeys to see these shortcuts.");
+    }
+    field(0, height - 1, width, GOLD, "Press any key to return");
+    keyboard_wait_ex(true, true);
+    term_clear();
+}
+
+void fm_prompt(int key, bool (*script)(const char *), const char *(*edit)(const char *),
+               void (*run)(const char *)) {
+    int width = term_get_width(), height = term_get_height();
+    if (width < 12 || height < 11) {
+        write_text("Screen too small\n");
+        return;
+    }
+    bool have_file = recent_exists();
+    if (key == 1) {
+        prompt_help(width, height);
+    } else if (key == 2 || (!have_file && (key == 3 || key == 5))) {
+        sd_browser(script, edit, run);
+    } else if (key == 3) {
+        Browser viewer = {.width = width, .rows = height - 4};
+        const char *error = list_file(&viewer, recent, recent);
+        term_clear();
+        if (error) { write_text(error); write_text("\n"); }
+    } else if (key == 4) {
+        const char *error = edit(recent);
+        if (error) { write_text(error); write_text("\n"); }
+    } else if (key == 5) {
+        if (!script(recent)) {
+            write_text("Select a script in FM\n");
+            return;
+        }
+        term_clear();
+        keyboard_flush();
+        run(recent);
     }
 }

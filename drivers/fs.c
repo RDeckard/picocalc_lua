@@ -86,6 +86,8 @@ void fs_poll() {
 	else printf("\x1b[91mSD card removed\x1b[m\n");
 }
 
+WORD fs_mount_id(void) { return global_fs.id; }
+
 int fs_mount() {
 	// global_fs stays registered when this fails, so FatFs mounts a card
 	// inserted later on the first call that needs it

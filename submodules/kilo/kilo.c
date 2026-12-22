@@ -19,6 +19,7 @@
 #include "term.h"
 #include "lcd.h"
 #include "fs.h"
+#include "browser.h"
 #include "sound.h"
 #include "corelua.h"
 
@@ -897,6 +898,7 @@ const char *editorOpen(const char *filename) {
 		E.dirty = 0;
 		if (res == FR_NOT_ENOUGH_CORE || E.nomem) return "not enough memory";
 		if (res != FR_OK) return fs_error_strings[res];
+		fm_remember(filename);
 	}
 	return NULL;
 }
@@ -974,6 +976,7 @@ void editorSave(void) {
 		return;
 	}
 	E.dirty = 0;
+	fm_remember(filename);
 	editorSetStatusMessage("%d bytes written on disk", len);
 	return;
 }

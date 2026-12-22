@@ -250,8 +250,14 @@ static void browse_run(const char *path) {
 
 // one line typed at the prompt: compiled, run, and its results printed
 static int prompt_line(lua_State *L) {
-	const char *line = lua_touserdata(L, 1);
+	int key = lua_isinteger(L, 1) ? lua_tointeger(L, 1) : 0;
+	const char *line = key ? "" : lua_touserdata(L, 1);
 	lua_settop(L, 0);
+	if (key || !strcmp(line, "fkeys")) {
+		lua_post_script(L);
+		fm_prompt(key ? key : 1, is_script, browse_edit, browse_run);
+		return 0;
+	}
 	if (!strcmp(line, "fm") || !strcmp(line, "fm()") ||
 	    !strcmp(line, "browser") || !strcmp(line, "browser()")) {
 		lua_post_script(L);
@@ -350,18 +356,19 @@ void lua_main() {
 		keyboard_flush();
 		lcd_buffer_enable(0);
 		term_set_blinking_cursor(true);
-		term_readline(PROMPT, line, sizeof(line), &term_history);
+		int length = term_readline(PROMPT, line, sizeof(line), &term_history);
 		term_set_blinking_cursor(false);
 
 		lua_settop(L, 0);
-		if (power_command(line)) continue;
+		if (length >= 0 && power_command(line)) continue;
 
 		lua_pre_script(L);
 
 		// in a protected call, as running out of memory outside one while the line is compiled
 		// would be a panic
 		lua_pushcfunction(L, prompt_line);
-		lua_pushlightuserdata(L, line);
+		if (length < 0) lua_pushinteger(L, -length);
+		else lua_pushlightuserdata(L, line);
 		if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
 			const char *msg = lua_tostring(L, -1);
 			fprintf(stderr, "%s\n", msg ? msg : "error object is not a string");

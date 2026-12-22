@@ -34,6 +34,22 @@ Code that belongs to one program is loaded through that program's directory: `re
 
 A card set up by v0.8.0 or earlier is brought to this layout the first time it starts after `update` has installed a later release. Shipped files of the old layout are deleted, settings, history, logs and backups are moved to the places above, and files of your own that were in a directory that no longer exists are moved to the directory that replaced it.
 
+## Prompt shortcuts
+
+Press **F1** on an empty line or type `fkeys` to see the current shortcuts and the last file. The prompt remembers the last file opened or saved in Kilo or run from FM. Selecting a name in a pane leaves this choice unchanged.
+
+| Key | Default action at `lua>` |
+|---|---|
+| F1 | Show prompt shortcuts. |
+| F2 | Open FM. |
+| F3 | Read the last file, one page at a time. |
+| F4 | Edit the last file. With no file, start a blank buffer. |
+| F5 | Run the saved script from SD. |
+
+With no last file, **F3** and **F5** open FM. Function keys leave a line you are typing alone. Your shortcuts apply only at the built-in prompt. Programs, FM and Kilo keep their own controls.
+
+To open FM with **F1**, type `sys.fkey(1, "fm")`. Use `sys.fkey(1)` to read the custom command and `sys.fkey(1, nil)` to restore the default. Choose a key from 1 to 5 and a single printable ASCII line of up to 255 characters. The key runs the command immediately. To keep it after a restart, add the assignment to `lua/main.lua`.
+
 ## Browse the SD card
 
 Type `fm` at the built-in `lua>` prompt. The old `browser` command still works. Both panes start at the SD root. To copy a file, open the destination folder on the right, press **Tab**, select the file on the left and press **F2**.
