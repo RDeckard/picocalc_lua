@@ -67,14 +67,7 @@ add_executable(picolua
 	#main.c
 )
 
-# Keep the picker in read-only flash. Only compile the script when opened.
-set(picker "${CMAKE_CURRENT_SOURCE_DIR}/sd_files/lua/apps/browser/main.lua")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${picker}")
-file(READ "${picker}" code HEX)
-string(REGEX REPLACE "(..)" "0x\\1," code "${code}")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/browser_source.h"
-     CONTENT "static const char browser_source[] = {${code}0};\n")
-target_include_directories(picolua PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_sources(picolua PRIVATE browser.c drivers/copy.c)
 
 pico_enable_stdio_usb(picolua 0)
 pico_enable_stdio_uart(picolua 0)
