@@ -4,7 +4,7 @@ These scripts run directly from the SD card with the firmware's `btn_update`, `b
 
 Copy the scripts from [sd_files/lua/examples](../sd_files/lua/examples/) to `/lua/` on the card. Include `quai.bmp` and `quais.txt` for Caisses. A copy of the complete `sd_files` tree also works.
 
-At `lua>`, type `dofile("lua/piano.lua")`, or use `browser` and press **Enter** on a script, then **F5** in the editor. **Esc** exits each example. From the editor, press **F2** to return to the browser.
+At `lua>`, type `fm`, select a script and press **F5**. Press **Esc** to exit the example, then press a key to return to FM. To change the code, press **F4** and try it with **F5** in Kilo. **F2** returns to FM. You can also run the script from the prompt with `dofile("lua/piano.lua")`.
 
 | Script | Controls |
 | --- | --- |

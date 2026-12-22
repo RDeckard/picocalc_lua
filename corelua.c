@@ -235,13 +235,33 @@ static const char *browse_edit(const char *path) {
 	return error;
 }
 
+static void browse_run(const char *path) {
+	int top = lua_gettop(L);
+	lua_pre_script(L);
+	int status = luaL_loadfilex(L, path, "t");
+	if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
+	if (status != LUA_OK) {
+		const char *msg = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : NULL;
+		fprintf(stderr, "%s\n", msg ? msg : "Lua error");
+	}
+	lua_settop(L, top);
+	lua_post_script(L);
+}
+
 // one line typed at the prompt: compiled, run, and its results printed
 static int prompt_line(lua_State *L) {
-	const char *line = lua_touserdata(L, 1);
+	int key = lua_isinteger(L, 1) ? lua_tointeger(L, 1) : 0;
+	const char *line = key ? "" : lua_touserdata(L, 1);
 	lua_settop(L, 0);
-	if (!strcmp(line, "browser") || !strcmp(line, "browser()")) {
+	if (key || !strcmp(line, "fkeys")) {
 		lua_post_script(L);
-		sd_browser(is_script, browse_edit);
+		fm_prompt(key ? key : 1, is_script, browse_edit, browse_run);
+		return 0;
+	}
+	if (!strcmp(line, "fm") || !strcmp(line, "fm()") ||
+	    !strcmp(line, "browser") || !strcmp(line, "browser()")) {
+		lua_post_script(L);
+		sd_browser(is_script, browse_edit, browse_run);
 		return 0;
 	}
 
@@ -336,18 +356,19 @@ void lua_main() {
 		keyboard_flush();
 		lcd_buffer_enable(0);
 		term_set_blinking_cursor(true);
-		term_readline(PROMPT, line, sizeof(line), &term_history);
+		int length = term_readline(PROMPT, line, sizeof(line), &term_history);
 		term_set_blinking_cursor(false);
 
 		lua_settop(L, 0);
-		if (power_command(line)) continue;
+		if (length >= 0 && power_command(line)) continue;
 
 		lua_pre_script(L);
 
 		// in a protected call, as running out of memory outside one while the line is compiled
 		// would be a panic
 		lua_pushcfunction(L, prompt_line);
-		lua_pushlightuserdata(L, line);
+		if (length < 0) lua_pushinteger(L, -length);
+		else lua_pushlightuserdata(L, line);
 		if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
 			const char *msg = lua_tostring(L, -1);
 			fprintf(stderr, "%s\n", msg ? msg : "error object is not a string");

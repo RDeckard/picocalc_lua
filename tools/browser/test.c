@@ -1,6 +1,7 @@
 // Exercise the actual browser and FatFs on a small in-memory FAT16 volume.
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include "browser.h"
@@ -10,6 +11,8 @@
 #include "diskio.h"
 
 static FATFS fs;
+WORD fs_mount_id(void) { return fs.id; }
+const char *term_fkey(int number) { return number == 1 ? "fm" : NULL; }
 static bool fail_write;
 static unsigned char disk[8192][512];
 char *fs_error_strings[20] = {[FR_DISK_ERR] = "I/O error", [FR_NO_PATH] = "No path"};
@@ -65,42 +68,71 @@ static void check_file(const char *path) {
     assert(f_close(&f) == FR_OK);
 }
 
-static int x, y, width = 53;
+static int x, y, width = 53, height = 40;
+static bool holding_y;
+static unsigned flushes;
 static char screen[40][54];
 int term_get_width(void) { return width; }
-int term_get_height(void) { return 40; }
+int term_get_height(void) { return height; }
 void term_clear(void) { memset(screen, 0, sizeof screen); }
 void term_set_pos(int col, int row) { x = col; y = row; }
 void stdio_picocalc_out_chars(const char *s, int n) {
     if (!n || *s == 27) return;
-    assert(y >= 0 && y < 40 && x >= 0 && x + n <= width);
+    assert(y >= 0 && y < height && x >= 0 && x + n <= width);
     memcpy(screen[y] + x, s, n);
     x += n;
 }
 
 typedef struct { int key; const char *before; } Step;
 static const Step *next;
+void keyboard_flush(void) { ++flushes; }
+unsigned char keyboard_getstate(unsigned char code) { return code == 'y' && holding_y; }
 input_event_t keyboard_wait_ex(bool nomod, bool pressed) {
-    assert(nomod && pressed && next->key);
-    assert(width < 48 || (screen[0][0] == 'L' && screen[0][26] == '|' && screen[0][27] == 'R'));
-    if (next->before && !strstr(screen[38], next->before)) {
-        fprintf(stderr, "Expected '%s', got '%s'\n", next->before, screen[38]);
-        assert(0);
+    assert(nomod && next->key);
+    if (!pressed) assert(flushes);
+    if (screen[0][0] == 'L' && width >= 48) {
+        assert(screen[0][26] == '|' && screen[0][27] == 'R');
+        assert(strstr(screen[height - 2], "F1 Help F2 Copy F3 List F4 Edit F5 Run"));
+        assert(strstr(screen[height - 1], "K/F7 Mkdir") && strstr(screen[height - 1], "Del"));
     }
-    return (input_event_t){KEY_STATE_PRESSED, 0, next++->key};
+    if (next->before) {
+        const char *want = next->before;
+        int row = height - 3;
+        if (*want == '@') {
+            row = atoi(want + 1);
+            want = strchr(want, ' ') + 1;
+        }
+        if (!strstr(screen[row], want)) {
+            fprintf(stderr, "Expected '%s' in row %d, got '%s'\n", want, row, screen[row]);
+            assert(0);
+        }
+    }
+    int key = next++->key;
+    if (key == -'y') {
+        holding_y = false;
+        return (input_event_t){KEY_STATE_RELEASED, 0, 'y'};
+    }
+    return (input_event_t){KEY_STATE_PRESSED, 0, key};
 }
 
 static const char *expected;
-static bool script(const char *name) { return !strcasecmp(name, "demo.run"); }
+static bool script(const char *name) {
+    const char *ext = strrchr(name, '.');
+    return ext && !strcasecmp(ext, ".run");
+}
 static const char *edit(const char *path) {
     assert(expected && !strcmp(path, expected));
     expected = NULL;
     return NULL;
 }
+static void run(const char *path) {
+    assert(expected && *expected == '!' && !strcmp(path, expected + 1));
+    expected = NULL;
+}
 static void play(const Step *steps, const char *file) {
     next = steps;
     expected = file;
-    sd_browser(script, edit);
+    sd_browser(script, edit, run);
     assert(!expected && !next->key);
 }
 #define PLAY(file, ...) play((Step[]){__VA_ARGS__, {0, NULL}}, file)
@@ -110,7 +142,7 @@ static void play(const Step *steps, const char *file) {
 int main(void) {
     for (size_t i = 0; i < sizeof data; ++i) data[i] = i % 251;
     format();
-    PLAY(NULL, KEY(UP), KEY(TAB), KEY(F5), {KEY_ESC, "Select a file"});
+    PLAY(NULL, KEY(UP), KEY(TAB), KEY(F2), {KEY_ESC, "Select a file"});
     assert(f_mkdir("out") == FR_OK);
     assert(f_mkdir("src") == FR_OK);
     create("src/demo.run", sizeof data);
@@ -119,21 +151,21 @@ int main(void) {
     // Prepare independent selections and open the file in the right pane.
     PLAY("/src/demo.run", KEY(ENTER), KEY(DOWN), KEY(TAB), KEY(DOWN), KEY(ENTER), KEY(DOWN),
          {KEY_F4, "demo.run"}, {KEY_LEFT, "demo.run"}, {KEY_RIGHT, "keep.txt"},
-         {KEY_F5, "demo.run"}, {KEY_F5, "Copied"}, {KEY_ESC, "Already exists"});
+         {KEY_F2, "demo.run"}, {KEY_F2, "Copied"}, {KEY_ESC, "Overwrite /out/demo.run? [Y/N]"}, {KEY_ESC, "Copy cancelled"});
     check_file("src/demo.run");
     check_file("out/demo.run");
 
     create("out/OTHER.TXT", sizeof data);
     PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(ENTER), KEY(END),
-         {KEY_F5, "other.txt"}, {KEY_ESC, "Already exists"});
+         {KEY_F2, "other.txt"}, {'n', "Overwrite /out/OTHER.TXT? [Y/N]"}, {KEY_ESC, "Copy cancelled"});
     check_file("out/OTHER.TXT");
 
     width = 32;
     PLAY("/out/demo.run", KEY(ENTER), KEY(DOWN), KEY(ENTER), {KEY_TAB, "demo.run"},
-         KEY(ENTER), KEY(LEFT), KEY(F5), {KEY_BACKSPACE, "Same folder"}, {KEY_ESC, "out"});
+         KEY(ENTER), KEY(LEFT), KEY(F2), {KEY_BACKSPACE, "Same folder"}, {KEY_ESC, "out"});
     width = 53;
     PLAY(NULL, KEY(ENTER), KEY(DOWN), KEY(F6), TYPE('/'), TYPE('x'), KEY(ENTER),
-         {KEY_F6, "Invalid name"}, TYPE('x'), KEY(ESC), {KEY_F6, "demo.run"},
+         {KEY_F6, "Invalid name"}, TYPE('x'), KEY(ESC), {KEY_F6, "Cancelled"},
          TYPE('a'), TYPE('b'), KEY(BACKSPACE), KEY(ENTER), {KEY_ESC, "Renamed"});
     check_file("out/a");
     assert(f_stat("out/demo.run", NULL) == FR_NO_FILE);
@@ -149,8 +181,8 @@ int main(void) {
     }
     PLAY("/f128.txt", KEY(END), {KEY_DOWN, "f269.txt"}, {KEY_UP, "f000.txt"},
          {KEY_HOME, "f269.txt"}, KEY(PAGEDOWN), KEY(PAGEDOWN), KEY(PAGEDOWN),
-         KEY(PAGEDOWN), {KEY_PAGEUP, "f148.txt"}, KEY(END), KEY(PAGEUP), KEY(PAGEUP),
-         KEY(PAGEUP), KEY(PAGEUP), KEY(DOWN), KEY(DOWN), KEY(DOWN), KEY(DOWN),
+         KEY(PAGEDOWN), {KEY_PAGEUP, "f144.txt"}, KEY(END), KEY(PAGEUP), KEY(PAGEUP),
+         KEY(PAGEUP), KEY(PAGEUP),
          KEY(DOWN), KEY(DOWN), KEY(DOWN), {KEY_F4, "f128.txt"}, {KEY_UP, "f128.txt"},
          {KEY_ESC, "f127.txt"});
 
@@ -159,19 +191,106 @@ int main(void) {
     memset(long_name, 'a', 251);
     strcpy(long_name + 251, ".txt");
     create(long_name, 0);
-    PLAY(NULL, KEY(F3), KEY(F3), KEY(F3), KEY(F3), {KEY_F4, ".txt"}, {KEY_ESC, "Path too long"});
+    PLAY(NULL, KEY(SPACE), KEY(SPACE), KEY(SPACE), KEY(SPACE), {KEY_F4, ".txt"}, {KEY_ESC, "Path too long"});
+
+    // Help and the read-only viewer must leave the cursor in place.
+    format();
+    unsigned char saved[sizeof data];
+    memcpy(saved, data, sizeof data);
+    memset(data, 'a', sizeof data);
+    memcpy(data, "first\r\nsecond\033[2J\n", 18);
+    create("demo.run", sizeof data);
+    create("read.txt", 0);
+    height = 25;
+    PLAY("!/demo.run", KEY(F1), {'x', "@0 FM - SD card"}, KEY(F3),
+         {' ', "@1 first"}, {KEY_ESC, "@1 aaaaa"}, {KEY_F5, "demo.run"}, {KEY_SPACE, "@24 Press any key to return to FM"}, {KEY_ESC, "demo.run"});
+    PLAY(NULL, KEY(END), KEY(F5), {'l', "Select a script"}, {KEY_ESC, "@1 (empty file)"},
+         {'?', "read.txt"}, {KEY_ESC, "@9 K  F7"}, {KEY_ESC, "read.txt"});
+    PLAY("/demo.run", TYPE('E'), KEY(ESC));
+    check_file("demo.run");
+    width = 32;
+    height = 12;
+    PLAY(NULL, TYPE('h'), {KEY_SPACE, "@11 Any key: more"}, {KEY_ESC, "@0 FM - SD card"},
+         KEY(F3), {KEY_ESC, "@2 second?[2J"}, {KEY_ESC, "demo.run"});
+    width = 53;
+    height = 40;
+    memcpy(data, saved, sizeof data);
+
+    // K, N, R and Del are direct keys. Refuse collisions, including FAT case
+    // variants, and require a fresh confirmation for each deletion.
+    format();
+    create("a.txt", sizeof data);
+    PLAY(NULL, TYPE('n'), TYPE('A'), TYPE('.'), TYPE('T'), TYPE('X'), TYPE('T'), KEY(ENTER),
+         {'N', "Already exists - use F4 to edit"}, KEY(ESC), {KEY_ESC, "Cancelled"});
+    check_file("a.txt");
+    PLAY("/b.txt", TYPE('N'), TYPE('b'), TYPE('.'), TYPE('t'), TYPE('x'), TYPE('t'), KEY(ENTER),
+         {'r', "b.txt"}, TYPE('a'), TYPE('.'), TYPE('t'), TYPE('x'), TYPE('t'), KEY(ENTER),
+         {KEY_DELETE, "Already exists"}, {KEY_ESC, "Delete /b.txt? [Y/N]"},
+         {KEY_DELETE, "Delete cancelled"}, {'n', "Delete /b.txt?"}, {KEY_ESC, "Delete cancelled"});
+    assert(f_stat("b.txt", NULL) == FR_OK);
+    PLAY(NULL, KEY(END), KEY(DELETE), KEY(DELETE), {'Y', "Delete /b.txt? [Y/N]"},
+         {'K', "Deleted"}, TYPE('d'), KEY(ENTER), {KEY_ENTER, "Folder created"},
+         {KEY_DELETE, ".."}, {KEY_TAB, "Select a file or empty folder"}, KEY(HOME),
+         KEY(DELETE), {KEY_ESC, "Folder open in other pane"});
+    assert(f_stat("b.txt", NULL) == FR_NO_FILE && f_stat("d", NULL) == FR_OK);
+    create("d/child", sizeof data);
+    PLAY(NULL, KEY(F3), {KEY_DELETE, "Select a file to list"}, {'y', "Delete /d? [Y/N]"},
+         {KEY_ESC, "Folder not empty"});
+    check_file("d/child");
+    PLAY(NULL, KEY(ENTER), KEY(DOWN), KEY(DELETE), TYPE('y'), KEY(BACKSPACE), KEY(DELETE),
+         {'Y', "Delete /d? [Y/N]"}, {KEY_ESC, "Deleted"});
+    assert(f_stat("d", NULL) == FR_NO_FILE);
+    check_file("a.txt");
+
+    // Refuse to overwrite with the held Y shortcut, keep unrelated backups
+    // and preserve the original name if only the case differs.
+    format();
+    create("demo.run", sizeof data);
+    assert(f_mkdir("out") == FR_OK);
+    create("out/DEMO.RUN", 0);
+    create("out/~FM00.TMP", sizeof data);
+    create("out/~FM00.BAK", sizeof data);
+    holding_y = true;
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), TYPE('y'), {'y', "Overwrite /out/DEMO.RUN?"},
+         TYPE(-'y'), {'n', "[Y/N]"}, {KEY_ESC, "Copy cancelled"});
+    FILINFO st;
+    assert(f_stat("out/demo.run", &st) == FR_OK && st.fsize == 0);
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {'Y', "Overwrite /out/DEMO.RUN?"},
+         {KEY_ESC, "Copied"});
+    check_file("demo.run");
+    check_file("out/demo.run");
+    check_file("out/~FM00.BAK");
+    check_file("out/~FM00.TMP");
+    assert(f_stat("out/~FM01.TMP", NULL) == FR_NO_FILE);
+    assert(f_stat("out/~FM01.BAK", NULL) == FR_NO_FILE);
+    assert(f_stat("out/demo.run", &st) == FR_OK && !strcmp(st.fname, "DEMO.RUN"));
+    // The programmatic copy API never replaces an existing file.
+    char block[512];
+    assert(!strcmp(fs_copy_file("demo.run", "out/demo.run", block, sizeof block), "Already exists"));
+
+    // A replacement may fail while writing the temporary file.
+    format();
+    create("demo.run", sizeof data);
+    assert(f_mkdir("out") == FR_OK);
+    create("out/demo.run", 0);
+    fail_write = true;
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), TYPE('y'), {KEY_ESC, "I/O error"});
+    assert(!fail_write);
+    check_file("demo.run");
+    assert(f_stat("out/demo.run", &st) == FR_OK && st.fsize == 0);
+    assert(f_stat("out/~FM00.TMP", NULL) == FR_NO_FILE);
 
     // Fail on the second output sector. Clusters 2 to 4 hold demo.run, 5 holds out.
     format();
     create("demo.run", sizeof data);
     assert(f_mkdir("out") == FR_OK);
     fail_write = true;
-    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F5), {KEY_ESC, "I/O error"});
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {KEY_ESC, "I/O error"});
     assert(!fail_write);
     check_file("demo.run");
     assert(f_stat("out/demo.run", NULL) == FR_NO_FILE);
     assert(f_mkdir("out/demo.run") == FR_OK);
-    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F5), {KEY_ESC, "Already exists"});
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {KEY_ESC, "Cannot overwrite a folder"});
     check_file("demo.run");
 
     // Leave room for only the first of three clusters. The partial copy
@@ -186,8 +305,45 @@ int main(void) {
     assert(f_open(&filler, "fill", FA_CREATE_NEW | FA_WRITE) == FR_OK);
     assert(f_expand(&filler, (clusters - 1) * 512, 1) == FR_OK);
     assert(f_close(&filler) == FR_OK);
-    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F5), {KEY_ESC, "card is full"});
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {KEY_ESC, "card is full"});
     check_file("demo.run");
     assert(f_stat("out/demo.run", NULL) == FR_NO_FILE);
-    puts("PASS SD browser: two panes, editor return, copy, conflicts, names, paging, full card");
+    create("out/demo.run", 0);
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), TYPE('y'), {KEY_ESC, "card is full"});
+    check_file("demo.run");
+    assert(f_stat("out/demo.run", &st) == FR_OK && st.fsize == 0);
+    assert(f_stat("out/~FM00.TMP", NULL) == FR_NO_FILE);
+    // Prompt keys share FM's viewer and Kilo. The selected path is tied
+    // to the current card and follows a rename, never a delete.
+    format();
+    create("demo.run", sizeof data);
+    fm_remember("demo.run");
+    next = (Step[]){{KEY_SPACE, "@2 F1 fm"}, {0, NULL}};
+    fm_prompt(1, script, edit, run);
+    assert(!next->key);
+    next = (Step[]){{KEY_ESC, "@0 /demo.run"}, {0, NULL}};
+    fm_prompt(3, script, edit, run);
+    assert(!next->key);
+    expected = "/demo.run";
+    fm_prompt(4, script, edit, run);
+    assert(!expected);
+    expected = "!/demo.run";
+    fm_prompt(5, script, edit, run);
+    assert(!expected);
+    PLAY(NULL, TYPE('r'), TYPE('x'), KEY(ENTER), {KEY_ESC, "Renamed"});
+    expected = "/x";
+    fm_prompt(4, script, edit, run);
+    assert(!expected);
+    PLAY(NULL, KEY(DELETE), TYPE('y'), {KEY_ESC, "Deleted"});
+    expected = "";
+    fm_prompt(4, script, edit, run);
+    assert(!expected);
+    create("demo.run", sizeof data);
+    fm_remember("/demo.run");
+    format();
+    create("demo.run", sizeof data);
+    next = (Step[]){{KEY_ESC, "demo.run"}, {0, NULL}};
+    fm_prompt(5, script, edit, run);
+    assert(!next->key);
+    puts("PASS FM: navigation, help, run, list, edit, mkdir, rename, delete, copy, recovery, full card");
 }
