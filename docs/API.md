@@ -847,7 +847,7 @@ Creates an empty spritesheet in memory, with every pixel black, to be filled in 
 1. `spritesheet` - Spritesheet object
 
 ## `Spritesheet:blit(x, y, [id], [flip])`
-Blits a sprite from a spritesheet onto the screen
+Draws a sprite at the given position. If a framebuffer is enabled, use `draw.blitBuffer()` to show the result. You can modify or close the spritesheet as soon as this call returns.
 
 **Parameters**
 1. `x : number` - The horizontal position on the screen to blit the sprite to

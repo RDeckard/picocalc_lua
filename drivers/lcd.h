@@ -23,6 +23,11 @@
 
 #define RGB(r,g,b) ((u16)(((r) >> 3) << 11 | ((g) >> 2) << 5 | (b >> 3)))
 
+// Scratch space on core 0, valid until the next fill, scroll or flush.
+// lcd_draw_local consumes its input synchronously and never uses this storage.
+#define LCD_TMPBUF_SIZE (LCD_WIDTH * 2)
+extern u16 lcd_tmpbuf[LCD_TMPBUF_SIZE];
+
 extern int lcd_current_height;
 
 int lcd_fifo_receiver(uint32_t message);

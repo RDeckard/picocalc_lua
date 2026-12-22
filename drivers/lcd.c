@@ -49,7 +49,6 @@ uint8_t* framebuffer;
 int framebuffer_mode;
 int lcd_current_height;
 
-#define LCD_TMPBUF_SIZE LCD_WIDTH*2
 uint16_t lcd_tmpbuf[LCD_TMPBUF_SIZE];
 
 static inline void lcd_set_dc_cs(bool dc, bool cs) {
