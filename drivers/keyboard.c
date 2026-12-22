@@ -2,11 +2,13 @@
 #include <stdatomic.h>
 
 #include <pico/stdio.h>
+#include "pico/critical_section.h"
 #include "pico/util/queue.h"
 #include <hardware/gpio.h>
 #include <hardware/i2c.h>
 
 #include "keyboard.h"
+#include "buttons.h"
 #include "../interrupt.h"
 #include "power.h"
 #include "standby_io.h"
@@ -38,8 +40,9 @@ enum {
 #define I2C_TIMEOUT 50000
 volatile atomic_bool i2c_in_use = false;
 
-#define KEY_COUNT 256
-unsigned char keystates[KEY_COUNT];
+// Core 0 scans the keyboard. Core 1 reads a stable copy throughout a game tick.
+static critical_section_t button_lock;
+static button_state_t live_buttons, frame_buttons;
 
 // timer and circular buffer and other ideas taken and modified from BlairLeduc's picocalc-text-starter
 // https://github.com/BlairLeduc/picocalc-text-starter/blob/main/drivers/keyboard.c
@@ -298,11 +301,9 @@ static bool on_keyboard_timer(repeating_timer_t *rt) {
 		return true;
 	}
 	if (keyboard_check_special_keys(state, code)) return true; // key consumed
-	if (state == KEY_STATE_PRESSED) {
-		keystates[code] = KEY_STATE_PRESSED;
-	} else if (state == KEY_STATE_RELEASED) {
-		keystates[code] = KEY_STATE_IDLE;
-	}
+	critical_section_enter_blocking(&button_lock);
+	button_event(&live_buttons, code, state);
+	critical_section_exit(&button_lock);
 	input_event_t event = {state, keyboard_modifiers, code};
 	queue_try_add(&key_fifo, &event);
 	if (key_available_callback) key_available_callback();
@@ -337,7 +338,40 @@ void keyboard_flush() {
 }
 
 unsigned char keyboard_getstate(unsigned char code) {
-	return keystates[code];
+	critical_section_enter_blocking(&button_lock);
+	bool held = button_test(live_buttons.held, code);
+	critical_section_exit(&button_lock);
+	return held ? KEY_STATE_PRESSED : KEY_STATE_IDLE;
+}
+
+void keyboard_buttons_begin(void) {
+	critical_section_enter_blocking(&button_lock);
+	button_begin(&live_buttons, &frame_buttons);
+	critical_section_exit(&button_lock);
+}
+
+void keyboard_buttons_update(void) {
+	// A game may run without ever calling keys.wait(). Honour a manual
+	// standby request here, outside the lock. Games never start the idle timer.
+	if (atomic_load(&standby_requested)) {
+		atomic_store(&standby_requested, false);
+		power_request(false);
+	}
+	critical_section_enter_blocking(&button_lock);
+	button_sample(&live_buttons, &frame_buttons);
+	critical_section_exit(&button_lock);
+}
+
+bool keyboard_button_down(unsigned char code) {
+	return button_test(frame_buttons.down, code);
+}
+
+bool keyboard_button_held(unsigned char code) {
+	return button_test(frame_buttons.held, code);
+}
+
+bool keyboard_button_up(unsigned char code) {
+	return button_test(frame_buttons.up, code);
 }
 
 input_event_t keyboard_poll(bool peek) {
@@ -409,7 +443,9 @@ void keyboard_pause(void) {
 void keyboard_resume(void) {
 	// Releases may have been swallowed by the controller during standby.
 	keyboard_modifiers = 0;
-	memset(keystates, KEY_STATE_IDLE, sizeof(keystates));
+	// The timer is stopped and the interpreter is parked during resume.
+	memset(&live_buttons, 0, sizeof live_buttons);
+	memset(&frame_buttons, 0, sizeof frame_buttons);
 	add_repeating_timer_ms(10, on_keyboard_timer, NULL, &key_timer);
 }
 
@@ -419,6 +455,7 @@ int keyboard_init() {
 	gpio_set_function(KBD_SDA, GPIO_FUNC_I2C);
 	gpio_pull_up(KBD_SCL);
 	gpio_pull_up(KBD_SDA);
+	critical_section_init(&button_lock);
 	queue_init(&key_fifo, sizeof(input_event_t), KBD_BUFFER_SIZE);
 	while (i2c_kbd_read_key() != 0); // Drain queue
 	keyboard_resume();

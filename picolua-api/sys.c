@@ -150,6 +150,34 @@ static int l_keyboard_wait(lua_State* L) {
 	return 3;
 }
 
+static int l_btn_update(lua_State *L) {
+	keyboard_buttons_update();
+	return 0;
+}
+
+static unsigned char button_arg(lua_State *L) {
+	size_t length;
+	luaL_checktype(L, 1, LUA_TSTRING);
+	const char *key = lua_tolstring(L, 1, &length);
+	luaL_argcheck(L, length == 1, 1, "expected a single key");
+	return (unsigned char)key[0];
+}
+
+static int l_btnd(lua_State *L) {
+	lua_pushboolean(L, keyboard_button_down(button_arg(L)));
+	return 1;
+}
+
+static int l_btnh(lua_State *L) {
+	lua_pushboolean(L, keyboard_button_held(button_arg(L)));
+	return 1;
+}
+
+static int l_btnu(lua_State *L) {
+	lua_pushboolean(L, keyboard_button_up(button_arg(L)));
+	return 1;
+}
+
 static int l_keyboard_state(lua_State* L) {
 	const char* code = luaL_checkstring(L, 1);
 	lua_pushboolean(L, keyboard_getstate(code[0]) == KEY_STATE_PRESSED);
@@ -310,6 +338,10 @@ int luaopen_keys(lua_State *L) {
 		{NULL, NULL}
 	};
 
+	lua_register(L, "btn_update", l_btn_update);
+	lua_register(L, "btnd", l_btnd);
+	lua_register(L, "btnh", l_btnh);
+	lua_register(L, "btnu", l_btnu);
 	luaL_newlib(L, keyslib_f);
 
 	lua_pushcharconstant(L, "alt",        KEY_ALT);
