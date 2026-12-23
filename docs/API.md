@@ -796,7 +796,7 @@ Enables or disables a framebuffer mode. While the framebuffer is enabled, no dra
 - `1`: PSRAM, stores the pixel data outside system RAM
 - `2`: RAM, faster than PSRAM but with lower color depth (RGB565 is converted to RGB233 automatically) and uses ~100KB of RAM
 
-The RAM framebuffer is dynamically allocated when enabled and freed when disabled. The driver also reserves 2.5 KiB of system RAM to track changes in either buffer mode.
+The RAM framebuffer is dynamically allocated when enabled and freed when disabled.
 
 **Parameters**
 1. `mode : integer | boolean` - The framebuffer mode to enable, boolean values are accepted for enabling PSRAM (legacy)
@@ -805,7 +805,7 @@ The RAM framebuffer is dynamically allocated when enabled and freed when disable
 1. `boolean` - Whether or not setting the mode was successful
 
 ## `blitBuffer()`
-Send pending drawing to the display. The first call after enabling a buffer, a full clear or a scroll transfers the whole frame. After that, only touched rows are sent. Two distant sprites can share a row without transferring the gap between them. The driver tracks up to two spans per row and merges nearby writes. Calling `blitBuffer()` twice without drawing sends nothing the second time.
+Blit the contents of the framebuffer to the screen
 
 For a moving sprite, clear the screen once. On each step, restore the previous background, draw the sprite at its new position and call `draw.blitBuffer()`. A full-screen clear on every step forces a full transfer.
 
