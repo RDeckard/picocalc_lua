@@ -82,6 +82,16 @@ if status or saved != sample_text or beside() != b'recover':
     fail('F1 overwrote an interrupted save')
 print('F1 protects pre-existing recovery file')
 
+# A rejected Save As must not bind the buffer to the existing file.
+status, saved, _, raw, err = run('draft<F1>work.lua<ENTER><F1><ESC><F2*4>', name='')
+if status or saved != sample_text or beside() is not None or b'Name taken' not in raw or b'Unsaved' not in raw:
+    fail('F1 replaced an existing file or lost the unnamed buffer')
+status, saved, _, raw, err = run('draft<F1>work.lua<ENTER><F1>new.lua<ENTER>!<F1><F2>', name='')
+new = os.path.join(work, 'run', 'new.lua')
+if status or saved != sample_text or not os.path.isfile(new) or open(new, 'rb').read() != b'draft!\n':
+    fail('F1 did not retry under a free name and then update that file')
+print('F1 protects existing names and allows retry')
+
 # 2. a file too big for the heap is refused, and is left alone
 status, saved, _, _, err = run('<F2>', KILO_HEAP=2000)
 if status != 2 or 'not enough memory' not in err or saved != sample_text:
