@@ -71,6 +71,8 @@ Type `fm` at the built-in `lua>` prompt. The built-in File Manager also accepts 
 
 Press **N** or **Esc** at a confirmation to keep the original. Replacing a file needs space for a second copy. Paths can be up to 255 bytes including the leading slash.
 
+If FM reports a file such as `~FM00.BAK` or `~FM00.TMP`, check the destination folder. The `.BAK` file holds the previous version and the `.TMP` file holds the new copy. Compare them with the destination if present. Keep the version you need under a free name before deleting anything.
+
 In Kilo, **F1** saves, **F5** runs the current text including unsaved edits and **F2** returns to both selections.
 
 File Manager was inspired by the [single-pane browser](../sd_files/lua/apps/browser/main.lua) in the optional SD shell. It runs without any shell files on the card. If the optional shell is running, type `exit` to reach `lua>`.
