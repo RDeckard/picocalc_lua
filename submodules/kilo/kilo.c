@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
 #include <ctype.h>
 #include <unistd.h>
 #include <time.h>
@@ -20,6 +21,7 @@
 #include "fs.h"
 #include "sound.h"
 #include "corelua.h"
+#include "../uzlib/src/uzlib.h"
 
 /*** defines ***/
 
@@ -105,6 +107,14 @@ typedef struct erow {
 	unsigned hl_open_comment : 1;
 } erow;
 
+// Remember which F5 copy belongs to this editing session.
+struct recovery {
+	char path[sizeof("/~f5-99.lua")];
+	int revision;
+	unsigned mount;
+	uint32_t cluster, size, crc;
+};
+
 struct editorConfig {
 	int cx, cy, want_rx;
 	int markx, marky;
@@ -125,6 +135,7 @@ struct editorConfig {
 	int numclipboard;
 	erow *clipboard;
 	int dirty;
+	struct recovery draft;
 	char *filename;
 	bool has_file; // Only replace a file we have opened or saved.
 	char statusmsg[128];
@@ -849,7 +860,7 @@ const char *editorOpen(const char *filename) {
 	return NULL;
 }
 
-static bool editorWriteFile(const char *filename) {
+static bool editorWriteFile(const char *filename, struct recovery *draft) {
 	int len = 0;
 	UINT wlen;
 
@@ -880,18 +891,24 @@ static bool editorWriteFile(const char *filename) {
 		erow *row = &E.row[j];
 		// the newline goes out in place of the terminator, as one buffer of the whole file may not be had
 		row->chars[row->size] = '\n';
+		if (draft) draft->crc = uzlib_crc32(row->chars, row->size + 1, draft->crc);
 		res = f_write(&fp, row->chars, row->size + 1, &wlen);
 		row->chars[row->size] = '\0';
 		len += wlen;
 		full = (wlen != row->size + 1);
 	}
 
+	if (draft) {
+		draft->mount = fp.obj.id;
+		draft->cluster = fp.obj.sclust;
+		draft->size = len;
+	}
 	FRESULT closed = f_close(&fp);
 	if (res == FR_OK) res = closed;
 
 	if (res == FR_OK && !full) {
 		// FatFs refuses to rename over a file that appeared during the first save.
-		if (E.has_file) res = f_unlink(filename);
+		if (!draft && E.has_file) res = f_unlink(filename);
 		if (res == FR_OK || res == FR_NO_FILE) {
 			res = f_rename(target, filename);
 			if (res != FR_OK) {
@@ -901,7 +918,7 @@ static bool editorWriteFile(const char *filename) {
 			}
 		}
 	}
-	if (res != FR_OK || full) f_unlink(target);
+	if (closed == FR_OK && (res != FR_OK || full)) f_unlink(target);
 	if (res != FR_OK) {
 		editorSetStatusMessage("Can't save! I/O error: %s", fs_error_strings[res]);
 		return false;
@@ -912,6 +929,55 @@ static bool editorWriteFile(const char *filename) {
 	}
 	editorSetStatusMessage("%d bytes written on disk", len);
 	return true;
+}
+
+// A running script can change the file, and the card can be swapped.
+static bool editorOwnsDraft(void) {
+	FIL fp;
+	if (!E.draft.path[0] || f_open(&fp, E.draft.path, FA_READ) != FR_OK) return false;
+	bool same = fp.obj.id == E.draft.mount && fp.obj.sclust == E.draft.cluster
+		&& f_size(&fp) == E.draft.size;
+	uint32_t crc = UINT32_MAX;
+	while (same && !f_eof(&fp)) {
+		char block[256];
+		UINT n;
+		same = f_read(&fp, block, sizeof(block), &n) == FR_OK && n != 0;
+		if (same) crc = uzlib_crc32(block, n, crc);
+	}
+	return f_close(&fp) == FR_OK && same && crc == E.draft.crc;
+}
+
+static void editorDiscardDraft(void) {
+	if (editorOwnsDraft()) f_unlink(E.draft.path);
+	E.draft = (struct recovery){0};
+}
+
+static bool editorKeepDraft(void) {
+	if (E.draft.revision == E.dirty && editorOwnsDraft()) return true;
+
+	// Leave room for a file opened by name but not yet saved.
+	const char *base = E.filename ? E.filename : "";
+	for (const char *p = base; *p; p++)
+		if (*p == '/' || *p == '\\' || *p == ':') base = p + 1;
+
+	struct recovery next = {.revision = E.dirty, .crc = UINT32_MAX};
+	for (int i = 1; i <= 99; i++) {
+		snprintf(next.path, sizeof(next.path), "/~f5-%02d.lua", i);
+		if (!strncasecmp(base, next.path + 1, strlen(next.path) - 1)) continue;
+		FRESULT res = f_stat(next.path, NULL);
+		if (res == FR_OK) continue;
+		if (res != FR_NO_FILE) return false;
+		char beside[sizeof(next.path) + sizeof(SAVE_SUFFIX)];
+		snprintf(beside, sizeof(beside), "%s" SAVE_SUFFIX, next.path);
+		if (fs_exists(beside)) continue;
+
+		// Publish a complete new copy before removing the previous one.
+		if (!editorWriteFile(next.path, &next)) return false;
+		if (strcmp(E.draft.path, next.path)) editorDiscardDraft();
+		E.draft = next;
+		return true;
+	}
+	return false;
 }
 
 void editorSave(void) {
@@ -930,7 +996,7 @@ void editorSave(void) {
 		editorSetStatusMessage("Name taken. F1: choose another name");
 		return;
 	}
-	if (!editorWriteFile(filename)) {
+	if (!editorWriteFile(filename, NULL)) {
 		if (!E.filename) free(filename);
 		return;
 	}
@@ -938,6 +1004,7 @@ void editorSave(void) {
 		E.filename = filename;
 		editorSelectSyntaxHighlight();
 	}
+	editorDiscardDraft();
 	E.has_file = true;
 	E.dirty = 0;
 }
@@ -1448,6 +1515,7 @@ static const char *readEditor(lua_State *L, void *data, size_t *len) {
 }
 
 static void runProgram(void) {
+	bool backed_up = E.dirty && editorKeepDraft();
 	term_clear();
 	keyboard_flush();
 	term_set_blinking_cursor(false);
@@ -1472,6 +1540,8 @@ static void runProgram(void) {
 	keyboard_flush();
 	keyboard_wait_ex(false, true);
 	term_clear();
+	if (backed_up) editorSetStatusMessage("Recovery: %s", E.draft.path);
+	else if (E.dirty) editorSetStatusMessage("No SD recovery copy for this run");
 	E.redraw_rows = true;
 }
 
@@ -1499,6 +1569,7 @@ int editorProcessKeypress() {
 					quit_times--;
 					return 0;
 				}
+				editorDiscardDraft();
 				return 1;
 
 			case KEY_F3:
@@ -1636,6 +1707,7 @@ void initEditor() {
 	E.numclipboard = 0;
 	E.clipboard = NULL;
 	E.dirty = 0;
+	E.draft = (struct recovery){0};
 	E.filename = NULL;
 	E.has_file = false;
 	E.statusmsg[0] = '\0';

@@ -17,6 +17,6 @@ san="-g -O1 -w -fsanitize=address,undefined -fno-sanitize-recover=undefined"
 # only the editor's own calls are redirected, so that the harness keeps the real ones
 gcc $san $inc -Drealloc=test_realloc -Dfree=test_free -Dwrite=test_write -Dtime=test_time \
     -c -o "$work/kilo.o" "$repo/submodules/kilo/kilo.c"
-gcc $san $inc -o "$work/kilo" "$here/harness.c" "$work/kilo.o"
+gcc $san $inc -o "$work/kilo" "$here/harness.c" "$work/kilo.o" "$repo/submodules/uzlib/src/crc32.c"
 
 python3 -I "$here/check.py" "$work/kilo" "$here/cases" "$work"
