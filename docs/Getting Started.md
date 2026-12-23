@@ -58,7 +58,7 @@ Once you are ready to write your own progams, see the [API reference](API.md) fo
 
 ## Editor
 
-PicoCalc Lua comes with an editor based on [kilo](https://github.com/snaptoken/kilo-src) built into the firmware. To launch it, call the `edit` command:
+PicoCalc Lua comes with an editor based on [kilo](https://github.com/snaptoken/kilo-src) built into the firmware. Kilo highlights Lua operators and constants such as `MAX_SPEED`, `colors.cyan` and `keys.right`, even before the first save. To launch it, call the `edit` command:
 
 ```lua
 edit([filename])
