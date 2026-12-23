@@ -36,16 +36,14 @@ A card set up by v0.8.0 or earlier is brought to this layout the first time it s
 
 ## Standby and power-off
 
-Tap ON/OFF to put the PicoCalc on standby. Tap it again to return to the same line or unsaved edit. Other keys stay inactive. A running script handles the button the next time it waits for input or returns to the prompt.
+Tap ON/OFF to pause. Tap it again to resume with your unsaved edits intact. Some controllers leave a faint backlight on during standby. A running script handles the button the next time it waits for input or returns to the prompt.
 
-At the built-in `lua>` prompt, type one of these commands on the PicoCalc keyboard and press Enter. Leave out the parentheses.
+At the built-in `lua>` prompt, type either command on the PicoCalc keyboard without parentheses and press Enter. If you use the optional shell, type `exit` first.
 
 * `standby` puts the device on standby.
 * `poweroff` turns it off. Save your work first. Holding ON/OFF also turns the device off.
 
-The prompt and the editor go on standby after five minutes without a key. Try `sys.autoStandby(30)` for 30 seconds or `sys.autoStandby(0)` to turn the timer off. [The setting](API.md#autostandbyseconds) lasts until restart. A script waiting for input can wait indefinitely. If you use the optional shell, type `exit` to reach `lua>`.
-
-Both lights return to their previous levels, with a minimum of 16 for the screen only. Some controllers leave a faint backlight on during standby. On a controller that signals a wake on GP9, the RP2040 can suspend both cores and most clocks. A 30-second timer checks for a missed wake. Without that signal, the Pico checks the button over I²C every 200 ms.
+The prompt and the editor go on standby after five minutes without a key. Try `sys.autoStandby(30)` for 30 seconds or `sys.autoStandby(0)` to turn the timer off. [The setting](API.md#autostandbyseconds) lasts until restart. The timer skips running scripts, even while they wait for input.
 
 ## Serial console
 
