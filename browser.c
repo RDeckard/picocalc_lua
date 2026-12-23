@@ -4,6 +4,7 @@
 
 #include "browser.h"
 #include "drivers/fs.h"
+#include "diskio.h"
 #include "drivers/keyboard.h"
 #include "drivers/term.h"
 
@@ -297,12 +298,25 @@ void fm_remember(const char *path) {
     recent_mount = fs_mount_id();
 }
 
-static bool recent_exists(void) {
-    FILINFO info;
-    if (*recent && f_stat(recent, &info) == FR_OK && !(info.fattrib & AM_DIR) &&
-        recent_mount == fs_mount_id()) return true;
+// disk_status reads the SD driver's hotplug flag without doing any SPI I/O.
+static bool card_changed(void) {
+    if (recent_mount == fs_mount_id() && !(disk_status(0) & STA_NOINIT)) return false;
     recent[0] = 0;
-    return false;
+    return true;
+}
+
+static unsigned disabled_shortcuts(bool (*script)(const char *)) {
+    FILINFO info;
+    if (*recent && !card_changed() && f_stat(recent, &info) == FR_OK &&
+        !(info.fattrib & AM_DIR) && recent_mount == fs_mount_id())
+        return script(recent) ? 0 : PROMPT_RUN;
+    recent[0] = 0;
+    return PROMPT_LIST | PROMPT_RUN;
+}
+
+void fm_prepare_prompt(bool (*script)(const char *)) {
+    unsigned disabled = disabled_shortcuts(script);
+    term_prompt_keys(disabled, *recent ? card_changed : NULL);
 }
 
 static const char *change_folder(Location *loc, List *list, const char *name) {
@@ -639,7 +653,7 @@ void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char 
     }
 }
 
-static void prompt_help(int width, int height) {
+static void prompt_help(int width, int height, unsigned disabled) {
     static const char *const actions[] = {
         "Help", "FM - SD card", "List last file", "Edit last file / new", "Run saved script"
     };
@@ -647,13 +661,14 @@ static void prompt_help(int width, int height) {
     field(0, 0, width, CYAN, "Prompt keys - empty line");
     for (int i = 0; i < 5; ++i) {
         char key[] = {'F', '1' + i, 0};
-        field(0, 2 + i, 3, GOLD, key);
-        field(3, 2 + i, width - 3, "", actions[i]);
+        bool dim = disabled & (1u << (i + 1));
+        field(0, 2 + i, 3, dim ? "\033[90m" : GOLD, key);
+        field(3, 2 + i, width - 3, dim ? "\033[90m" : "", actions[i]);
     }
     field(0, 8, width, CYAN, "Last file on SD");
     field(0, 9, width, "", *recent ? tail(recent, width) : "(none)");
     if (height >= 14) {
-        field(0, 11, width, "", "F3/F5 open FM if no file is selected.");
+        field(0, 11, width, "", "Grey keys are unavailable.");
         field(0, 12, width, "", "Type fkeys to see these shortcuts.");
     }
     field(0, height - 1, width, GOLD, "Press any key to return");
@@ -668,10 +683,11 @@ void fm_prompt(int key, bool (*script)(const char *), const char *(*edit)(const 
         write_text("Screen too small\n");
         return;
     }
-    bool have_file = recent_exists();
+    unsigned disabled = disabled_shortcuts(script);
+    if (key < 1 || key > 5 || (disabled & (1u << key))) return;
     if (key == 1) {
-        prompt_help(width, height);
-    } else if (key == 2 || (!have_file && (key == 3 || key == 5))) {
+        prompt_help(width, height, disabled);
+    } else if (key == 2) {
         sd_browser(script, edit, run);
     } else if (key == 3) {
         Browser viewer = {.width = width, .rows = height - 4};
@@ -682,10 +698,6 @@ void fm_prompt(int key, bool (*script)(const char *), const char *(*edit)(const 
         const char *error = edit(recent);
         if (error) { write_text(error); write_text("\n"); }
     } else if (key == 5) {
-        if (!script(recent)) {
-            write_text("Select a script in FM\n");
-            return;
-        }
         term_clear();
         keyboard_flush();
         run(recent);
