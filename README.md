@@ -11,6 +11,8 @@ A Lua interpreter for PicoCalc. It contains a REPL, basic API to draw graphics, 
 
 You can find more credits running `credits()` at the Lua prompt
 
+This fork includes the [File Manager and prompt shortcuts](docs/Getting%20Started.md#file-manager), standby and [game controls](docs/API.md#game-buttons). Build from this branch to use them.
+
 ## Dependencies
 
 ```
@@ -18,7 +20,7 @@ sudo apt update
 sudo apt install build-essential gcc-arm-none-eabi git cmake python3
 
 git clone --recurse-submodules --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git
-git clone --recurse-submodules https://github.com/sg/picocalc_lua
+git clone --recurse-submodules https://github.com/RDeckard/picocalc_lua.git
 cd picocalc_lua
 ```
 

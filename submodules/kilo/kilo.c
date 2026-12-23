@@ -131,6 +131,7 @@ struct editorConfig {
 	erow *clipboard;
 	int dirty;
 	char *filename;
+	bool has_file; // Only replace a file we have opened or saved.
 	char statusmsg[128];
 	time_t statusmsg_time;
 	struct editorSyntax *syntax;
@@ -898,24 +899,13 @@ const char *editorOpen(const char *filename) {
 		E.dirty = 0;
 		if (res == FR_NOT_ENOUGH_CORE || E.nomem) return "not enough memory";
 		if (res != FR_OK) return fs_error_strings[res];
+		E.has_file = true;
 		fm_remember(filename);
 	}
 	return NULL;
 }
 
-void editorSave(void) {
-	const char* filename = E.filename;
-
-	if (filename == NULL) {
-    E.filename = editorPrompt("Save as: %s (ESC to cancel)", NULL);
-    if (E.filename == NULL) {
-      editorSetStatusMessage("Save aborted");
-      return;
-    }
-    editorSelectSyntaxHighlight();
-		filename = E.filename;
-  }
-
+static bool editorWriteFile(const char *filename) {
 	int len = 0;
 	UINT wlen;
 
@@ -928,17 +918,17 @@ void editorSave(void) {
 	int n = snprintf(beside, sizeof(beside), "%s" SAVE_SUFFIX, filename);
 	if (n < 0 || n >= (int)sizeof(beside)) {
 		editorSetStatusMessage("Can't save! Path too long");
-		return;
+		return false;
 	}
 	const char *target = beside;
 	res = f_open(&fp, target, FA_CREATE_NEW|FA_READ|FA_WRITE);
 	if (res == FR_EXIST) {
 		editorSetStatusMessage("Check previous save in %.80s", target);
-		return;
+		return false;
 	}
 	if (res != FR_OK) {
 		editorSetStatusMessage("Can't save! I/O error: %s", fs_error_strings[res]);
-		return;
+		return false;
 	}
 
 	bool full = false;
@@ -956,29 +946,57 @@ void editorSave(void) {
 	if (res == FR_OK) res = closed;
 
 	if (res == FR_OK && !full) {
-		res = f_unlink(filename);
+		// FatFs refuses to rename over a file that appeared during the first save.
+		if (E.has_file) res = f_unlink(filename);
 		if (res == FR_OK || res == FR_NO_FILE) {
 			res = f_rename(target, filename);
 			if (res != FR_OK) {
 				// the copy beside is now the only one on the card, so it is kept and named
 				editorSetStatusMessage("Can't rename! Text is in %.80s", target);
-				return;
+				return false;
 			}
 		}
 	}
 	if (res != FR_OK || full) f_unlink(target);
 	if (res != FR_OK) {
 		editorSetStatusMessage("Can't save! I/O error: %s", fs_error_strings[res]);
-		return;
+		return false;
 	}
 	if (full) {
 		editorSetStatusMessage("Can't save! Card is full");
+		return false;
+	}
+	editorSetStatusMessage("%d bytes written on disk", len);
+	return true;
+}
+
+void editorSave(void) {
+	char *filename = E.filename;
+	if (!filename) {
+		filename = editorPrompt("Save as: %s (ESC to cancel)", NULL);
+		if (!filename) {
+			editorSetStatusMessage("Save aborted");
+			return;
+		}
+	}
+
+	if (!E.has_file && fs_exists(filename)) {
+		free(filename);
+		E.filename = NULL;
+		editorSetStatusMessage("Name taken. F1: choose another name");
 		return;
 	}
+	if (!editorWriteFile(filename)) {
+		if (!E.filename) free(filename);
+		return;
+	}
+	if (!E.filename) {
+		E.filename = filename;
+		editorSelectSyntaxHighlight();
+	}
+	E.has_file = true;
 	E.dirty = 0;
-	fm_remember(filename);
-	editorSetStatusMessage("%d bytes written on disk", len);
-	return;
+	fm_remember(E.filename);
 }
 
 /*** find ***/
@@ -1676,6 +1694,7 @@ void initEditor() {
 	E.clipboard = NULL;
 	E.dirty = 0;
 	E.filename = NULL;
+	E.has_file = false;
 	E.statusmsg[0] = '\0';
 	E.statusmsg_time = 0;
 	E.syntax = NULL;

@@ -1,6 +1,6 @@
 # PicoCalc Lua Getting Started
 
-You can download the latest binary releases from [here](https://github.com/sg/picocalc_lua/releases/latest). The firmware files are named after the board: `picolua-pico` for the Pico (RP2040), and `picolua-pico2`, `picolua-pico2w` and `picolua-pim2w` for RP2350 boards (Pico 2, Pico 2 W, Pimoroni Pico Plus 2 W). The Pico W is not supported: it has too little RAM for the network buffers and the shell together.
+To use this fork’s built-in File Manager and game controls, [build the firmware from this branch](../README.md#build). The optional shell’s `update` command defaults to [upstream releases](https://github.com/sg/picocalc_lua/releases/latest). The firmware files are named after the board: `picolua-pico` for the Pico (RP2040), and `picolua-pico2`, `picolua-pico2w` and `picolua-pim2w` for RP2350 boards (Pico 2, Pico 2 W, Pimoroni Pico Plus 2 W). The Pico W is not supported: it has too little RAM for the network buffers and the shell together.
 
 To flash an UF2 firmware to your Pico board, connect a USB cable to it while holding down the BOOTSEL button on it. The BOOTSEL button should be accessible through the grill slots on the back of the PicoCalc. Done correctly, the Pico should show up to your computer as a removable drive where you can simply copy the appropriate UF2 file to.
 
@@ -48,7 +48,7 @@ An empty prompt shows the shortcuts along the bottom of the screen. The bar disa
 
 Grey keys are inactive. **F3** needs a file and **F5** needs a saved script. Press **F2** to open FM or **F4** to start a new file when none is remembered. These shortcuts work only on an empty prompt. Programs, FM and Kilo keep their own controls.
 
-## Browse the SD card
+## File Manager
 
 Type `fm` at the built-in `lua>` prompt. The old `browser` command still works. Both panes start at the SD root. To copy a file, open the destination folder on the right, press **Tab**, select the file on the left and press **F2**.
 
@@ -70,6 +70,8 @@ Type `fm` at the built-in `lua>` prompt. The old `browser` command still works. 
 | Esc | Cancel or leave FM. |
 
 Press **N** or **Esc** at a confirmation to keep the original. Replacing a file needs space for a second copy. Paths can be up to 255 bytes including the leading slash.
+
+If FM reports a file such as `~FM00.BAK` or `~FM00.TMP`, check the destination folder. The `.BAK` file holds the previous version and the `.TMP` file holds the new copy. Compare them with the destination if present. Keep the version you need under a free name before deleting anything.
 
 In Kilo, **F1** saves, **F5** runs the current text including unsaved edits and **F2** returns to both selections.
 
@@ -112,13 +114,13 @@ Once you are ready to write your own progams, see the [API reference](API.md) fo
 
 ## Editor
 
-PicoCalc Lua comes with an editor based on [kilo](https://github.com/snaptoken/kilo-src) built into the firmware. To launch it, call the `edit` command:
+PicoCalc Lua comes with an editor based on [kilo](https://github.com/snaptoken/kilo-src) built into the firmware. Kilo highlights Lua operators and constants such as `MAX_SPEED`, `colors.cyan` and `keys.right`, even before the first save. To launch it, call the `edit` command:
 
 ```lua
 edit([filename])
 ```
 
-The `filename` parameter is optional, and if omitted, the editor will prompt you for a filename before the first time saving. A new file will be created if a filename that doesn't exist is provided by either manner.
+Use `edit()` for a new buffer or `edit("demo.lua")` to open a file by name. Press **F1** to save to the SD card. For an unnamed buffer, enter an unused filename. If you see `Name taken`, press **F1** again and choose another name. Once you open or save a file, **F1** updates that file.
 
 |               |                            |
 | ------------- | -------------------------- |
@@ -133,7 +135,9 @@ The `filename` parameter is optional, and if omitted, the editor will prompt you
 | Ctrl-V        | Paste clipboard            |
 | Ctrl-L        | Toggle line numbers        |
 
-Press F5 to run the text in the editor, including unsaved edits. Kilo passes the lines directly to Lua. You can try code in an unnamed buffer without a card. Your script still needs a card if it uses files on it. Press any key to return to the editor. F1 saves your changes.
+Press **F5** to run the current text from memory, including unsaved changes. Press any key to return to the editor. You only need an SD card if your script accesses files on it.
+
+**F5** no longer leaves a copy in `~tmp.lua`. Save with **F1** before switching off. A power loss discards unsaved edits.
 
 An open file takes roughly one and three quarter times its size in memory: the 41 KB `shell.lua` needs a little over 70 KB of the 170 KB or so that a freshly started shell has free on an RP2350 board. `edit` refuses a file that does not fit, with `not enough memory`, and leaves it untouched. If memory runs out while editing, the status line says so; nothing already typed is lost, and F1 still saves.
 
