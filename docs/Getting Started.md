@@ -36,7 +36,7 @@ A card set up by v0.8.0 or earlier is brought to this layout the first time it s
 
 ## Prompt shortcuts
 
-Press **F1** on an empty line or type `fkeys` to see the shortcuts and the last file. The prompt remembers the last file opened or saved in Kilo or run from FM. Selecting a name in a pane leaves this choice unchanged.
+An empty prompt shows the shortcuts along the bottom of the screen. The bar disappears when you start typing. Press **F1** or type `fkeys` for help and the name of the last file. The prompt remembers the last file opened or saved in Kilo or run from FM. Selecting a name in a pane leaves this choice unchanged.
 
 | Key | Action at `lua>` |
 |---|---|
