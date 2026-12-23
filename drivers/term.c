@@ -392,11 +392,30 @@ static bool on_cursor_timer(repeating_timer_t *rt) {
 	return true;
 }
 
+static unsigned disabled_keys;
+static bool (*prompt_changed)(void);
+static bool prompt_visible;
+static void prompt_bar(bool show);
+
+void term_prompt_keys(unsigned disabled, bool (*changed)(void)) {
+	disabled_keys = disabled;
+	prompt_changed = changed;
+}
+
+static void check_prompt_file(void) {
+	if (prompt_changed && prompt_changed()) {
+		prompt_changed = NULL;
+		disabled_keys |= PROMPT_LIST | PROMPT_RUN;
+		if (prompt_visible) prompt_bar(true);
+	}
+}
+
 void term_cursor_service() {
 	// here and not where the cursor is turned on and off, as a line editor does both around every key it draws
 	serial_show_cursor(ansi.cursor_enabled);
 	if (!blink_pending) return;
 	blink_pending = false;
+	if (prompt_visible) check_prompt_file();
 	if (!ansi.cursor_enabled) return;
 	if (!ansi.cursor_manual && ansi.cursor_visible) {
 		erase_cursor();
@@ -675,6 +694,42 @@ static int history_load(history_t* history, char* buffer) {
 	return size;
 }
 
+// Overlay the shortcuts while the prompt can use them. Keep the text shadow
+// intact so typing a command restores the row, including its original colours.
+static void prompt_bar(bool show) {
+	prompt_visible = show;
+	static const char full[] = "F1 Help F2 FM F3 List F4 Edit F5 Run";
+	static const char compact[] = "F1Help F2FM F3List F4Edit F5Run";
+	if (!shadow || shadow_cols != font.term_width || shadow_rows != font.term_height ||
+	    shadow_rows < 2 || shadow_cols < 7) return;
+
+	int row = shadow_rows - 1;
+	if (show && ansi_len_to_row(0) - ansi.scroll >= row)
+		term_scroll(ansi_len_to_row(0) - row + 1);
+
+	const char *label = shadow_cols >= (int)sizeof full - 1 ? full :
+	                    shadow_cols >= (int)sizeof compact - 1 ? compact : "F1 Help";
+	int y = (row + ansi.scroll) * font.glyph_height;
+	int key_end = 0;
+	bool dim = false;
+	for (int col = 0; col < shadow_cols; ++col) {
+		cell_t cell = shadow[row * shadow_cols + col];
+		if (show) {
+			if (*label == 'F' && label[1] >= '1' && label[1] <= '5') {
+				key_end = col + 2;
+				dim = disabled_keys & (1u << (label[1] - '0'));
+			}
+			cell.c = *label ? *label++ : ' ';
+			u16 ink = palette[dim ? 8 : DEFAULT_FG];
+			cell.fg = col < key_end ? palette[DEFAULT_BG] : ink;
+			cell.bg = col < key_end ? ink : palette[DEFAULT_BG];
+		}
+		term_draw_char(col * font.glyph_width, y, cell.fg, cell.bg, cell.c);
+		serial_cell(col, row, cell.fg, cell.bg, cell.c);
+	}
+	serial_sync();
+}
+
 int term_readline(const char* prompt, char* buffer, int max_length, history_t* history) {
 	int cursor = 0;
 	int size = 0;
@@ -693,8 +748,30 @@ int term_readline(const char* prompt, char* buffer, int max_length, history_t* h
 	term_set_blinking_cursor(true);
 
 	while (true) {
-		input_event_t event = keyboard_wait();
+		// Only the built-in prompt supplies a history.
+		bool shortcuts = history && !size;
+		input_event_t event;
+		if (shortcuts) {
+			check_prompt_file();
+			prompt_bar(true);
+			for (;;) {
+				event = keyboard_wait_ex(true, true);
+				check_prompt_file();
+				if (event.code < KEY_F1 || event.code > KEY_F5 ||
+				    !(disabled_keys & (1u << (event.code - KEY_F1 + 1)))) break;
+			}
+			prompt_bar(false);
+		} else {
+			event = keyboard_wait();
+		}
 		if (event.state == KEY_STATE_PRESSED) {
+			if (shortcuts && !event.modifiers &&
+			    event.code >= KEY_F1 && event.code <= KEY_F5) {
+				buffer[0] = '\0';
+				stdio_picocalc_out_chars("\n", 1);
+				term_set_blinking_cursor(cursor_was_enabled);
+				return -(event.code - KEY_F1 + 1);
+			}
 			if (event.code == 'c' && event.modifiers & MOD_CONTROL) {
 				term_erase_input(size);
 				size = cursor = 0;

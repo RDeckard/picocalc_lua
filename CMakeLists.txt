@@ -67,6 +67,8 @@ add_executable(picolua
 	#main.c
 )
 
+target_sources(picolua PRIVATE browser.c drivers/copy.c)
+
 pico_enable_stdio_usb(picolua 0)
 pico_enable_stdio_uart(picolua 0)
 

@@ -42,4 +42,9 @@ bool term_get_blinking_cursor();
 void term_set_blinking_cursor(bool enabled);
 void term_cursor_service();
 void term_blit(const char* text, const char* fg, const char* bg);
+enum { PROMPT_LIST = 1u << 3, PROMPT_RUN = 1u << 5 };
+// Supply a bit per unavailable function key (bit 1 = F1). The optional
+// callback checks for a card change without accessing the filesystem.
+void term_prompt_keys(unsigned disabled, bool (*changed)(void));
+// With prompt history, a negative result requests that built-in F-key.
 int term_readline(const char* prompt, char* buffer, int max_length, history_t* history);

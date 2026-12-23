@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <strings.h>
 #include <string.h>
 #include <stdlib.h>
 
@@ -11,6 +12,8 @@
 #include "drivers/fs.h"
 #include "drivers/sound.h"
 #include "drivers/multicore.h"
+#include "browser.h"
+#include "submodules/kilo/kilo.h"
 #include "picolua-api/sys.h"
 
 #include "picolua-api/modules.h"
@@ -218,10 +221,47 @@ static int panic_wait(lua_State *L) {
 	return 0;
 }
 
+static bool is_script(const char *name) {
+	const char *ext = strrchr(name, '.');
+	return ext && !strcasecmp(ext, ".lua");
+}
+
+static const char *browse_edit(const char *path) {
+	const char *error = start_editor(L, path);
+	// Kilo re-enables script interrupts on return. The browser is prompt time.
+	lua_post_script(L);
+	return error;
+}
+
+static void browse_run(const char *path) {
+	int top = lua_gettop(L);
+	lua_pre_script(L);
+	int status = luaL_loadfilex(L, path, "t");
+	if (status == LUA_OK) status = lua_pcall(L, 0, 0, 0);
+	if (status != LUA_OK) {
+		const char *msg = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : NULL;
+		fprintf(stderr, "%s\n", msg ? msg : "Lua error");
+	}
+	lua_settop(L, top);
+	lua_post_script(L);
+}
+
 // one line typed at the prompt: compiled, run, and its results printed
 static int prompt_line(lua_State *L) {
-	const char *line = lua_touserdata(L, 1);
+	int key = lua_isinteger(L, 1) ? lua_tointeger(L, 1) : 0;
+	const char *line = key ? "" : lua_touserdata(L, 1);
 	lua_settop(L, 0);
+	if (key || !strcmp(line, "fkeys")) {
+		lua_post_script(L);
+		fm_prompt(key ? key : 1, is_script, browse_edit, browse_run);
+		return 0;
+	}
+	if (!strcmp(line, "fm") || !strcmp(line, "fm()") ||
+	    !strcmp(line, "browser") || !strcmp(line, "browser()")) {
+		lua_post_script(L);
+		sd_browser(is_script, browse_edit, browse_run);
+		return 0;
+	}
 
 	const char *retline = lua_pushfstring(L, "return %s;", line);
 	int status = luaL_loadbuffer(L, retline, strlen(retline), "=stdin");
@@ -314,7 +354,8 @@ void lua_main() {
 		keyboard_flush();
 		lcd_buffer_enable(0);
 		term_set_blinking_cursor(true);
-		int size = term_readline(PROMPT, line, 256, &term_history);
+		fm_prepare_prompt(is_script);
+		int size = term_readline(PROMPT, line, sizeof(line), &term_history);
 		term_set_blinking_cursor(false);
 
 		lua_settop(L, 0);
@@ -324,7 +365,8 @@ void lua_main() {
 		// in a protected call, as running out of memory outside one while the line is compiled
 		// would be a panic
 		lua_pushcfunction(L, prompt_line);
-		lua_pushlightuserdata(L, line);
+		if (size < 0) lua_pushinteger(L, -size);
+		else lua_pushlightuserdata(L, line);
 		if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
 			const char *msg = lua_tostring(L, -1);
 			fprintf(stderr, "%s\n", msg ? msg : "error object is not a string");
