@@ -260,23 +260,6 @@ static int l_stoptimer(lua_State* L) {
 }
 
 // sys.autoStandby([seconds]) gives the session timeout. Zero disables it.
-static int l_fkey(lua_State *L) {
-	lua_Integer number = luaL_checkinteger(L, 1);
-	luaL_argcheck(L, number >= 1 && number <= 5, 1, "expected F1 to F5");
-	if (lua_gettop(L) > 1) {
-		size_t length = 0;
-		const char *command = NULL;
-		if (!lua_isnil(L, 2)) {
-			luaL_checktype(L, 2, LUA_TSTRING);
-			command = lua_tolstring(L, 2, &length);
-		}
-		const char *error = term_set_fkey(number, command, length);
-		if (error) return luaL_error(L, "%s", error);
-	}
-	lua_pushstring(L, term_fkey(number));
-	return 1;
-}
-
 static int l_auto_standby(lua_State *L) {
 	if (lua_gettop(L)) {
 		lua_Integer seconds = luaL_checkinteger(L, 1);
@@ -319,7 +302,6 @@ int luaopen_sys(lua_State *L) {
 		{"stopTimer", l_stoptimer},
 		{"serial", l_serial},
 		{"autoStandby", l_auto_standby},
-		{"fkey", l_fkey},
 		{NULL, NULL}
 	};
 	

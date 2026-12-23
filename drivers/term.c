@@ -675,26 +675,6 @@ static int history_load(history_t* history, char* buffer) {
 	return size;
 }
 
-// Only the built-in prompt supplies a history. Program input, Kilo and FM
-// keep their own function keys. Store only explicitly configured commands.
-static char *prompt_keys[5];
-
-const char *term_fkey(int number) {
-	return number >= 1 && number <= 5 ? prompt_keys[number - 1] : NULL;
-}
-
-const char *term_set_fkey(int number, const char *command, size_t length) {
-	if (number < 1 || number > 5) return "expected F1 to F5";
-	if (length > 255) return "command too long";
-	for (size_t i = 0; i < length; ++i)
-		if (command[i] < ' ' || command[i] > '~') return "expected one printable ASCII line";
-	char *copy = length ? strndup(command, length) : NULL;
-	if (length && !copy) return "not enough memory";
-	free(prompt_keys[number - 1]);
-	prompt_keys[number - 1] = copy;
-	return NULL;
-}
-
 int term_readline(const char* prompt, char* buffer, int max_length, history_t* history) {
 	int cursor = 0;
 	int size = 0;
@@ -720,20 +700,13 @@ int term_readline(const char* prompt, char* buffer, int max_length, history_t* h
 	while (true) {
 		input_event_t event = keyboard_wait();
 		if (event.state == KEY_STATE_PRESSED) {
+			// Only the built-in prompt supplies a history.
 			if (history && !size && !event.modifiers &&
 			    event.code >= KEY_F1 && event.code <= KEY_F5) {
-				int number = event.code - KEY_F1 + 1;
-				const char *command = term_fkey(number);
-				if (!command) {
-					buffer[0] = 0;
-					stdio_picocalc_out_chars("\n", 1);
-					term_set_blinking_cursor(cursor_was_enabled);
-					return -number;
-				}
-				if ((int)strlen(command) >= max_length) continue;
-				size = cursor = strlen(command);
-				memcpy(buffer, command, size);
-				event.code = KEY_ENTER;
+				buffer[0] = '\0';
+				stdio_picocalc_out_chars("\n", 1);
+				term_set_blinking_cursor(cursor_was_enabled);
+				return -(event.code - KEY_F1 + 1);
 			}
 			if (event.code == 'c' && event.modifiers & MOD_CONTROL) {
 				term_erase_input(size);

@@ -640,16 +640,15 @@ void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char 
 }
 
 static void prompt_help(int width, int height) {
-    static const char *const defaults[] = {
+    static const char *const actions[] = {
         "Help", "FM - SD card", "List last file", "Edit last file / new", "Run saved script"
     };
     term_clear();
     field(0, 0, width, CYAN, "Prompt keys - empty line");
     for (int i = 0; i < 5; ++i) {
-        const char *command = term_fkey(i + 1);
         char key[] = {'F', '1' + i, 0};
         field(0, 2 + i, 3, GOLD, key);
-        field(3, 2 + i, width - 3, "", command ? command : defaults[i]);
+        field(3, 2 + i, width - 3, "", actions[i]);
     }
     field(0, 8, width, CYAN, "Last file on SD");
     field(0, 9, width, "", *recent ? tail(recent, width) : "(none)");

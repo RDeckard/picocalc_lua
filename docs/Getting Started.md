@@ -36,9 +36,9 @@ A card set up by v0.8.0 or earlier is brought to this layout the first time it s
 
 ## Prompt shortcuts
 
-Press **F1** on an empty line or type `fkeys` to see the current shortcuts and the last file. The prompt remembers the last file opened or saved in Kilo or run from FM. Selecting a name in a pane leaves this choice unchanged.
+Press **F1** on an empty line or type `fkeys` to see the shortcuts and the last file. The prompt remembers the last file opened or saved in Kilo or run from FM. Selecting a name in a pane leaves this choice unchanged.
 
-| Key | Default action at `lua>` |
+| Key | Action at `lua>` |
 |---|---|
 | F1 | Show prompt shortcuts. |
 | F2 | Open FM. |
@@ -46,9 +46,7 @@ Press **F1** on an empty line or type `fkeys` to see the current shortcuts and t
 | F4 | Edit the last file. With no file, start a blank buffer. |
 | F5 | Run the saved script from SD. |
 
-With no last file, **F3** and **F5** open FM. Function keys leave a line you are typing alone. Your shortcuts apply only at the built-in prompt. Programs, FM and Kilo keep their own controls.
-
-To open FM with **F1**, type `sys.fkey(1, "fm")`. Use `sys.fkey(1)` to read the custom command and `sys.fkey(1, nil)` to restore the default. Choose a key from 1 to 5 and a single printable ASCII line of up to 255 characters. The key runs the command immediately. To keep it after a restart, add the assignment to `lua/main.lua`.
+With no last file, **F3** and **F5** open FM. These shortcuts work only on an empty prompt. Programs, FM and Kilo keep their own controls.
 
 ## Browse the SD card
 
