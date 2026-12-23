@@ -12,7 +12,6 @@
 
 static FATFS fs;
 WORD fs_mount_id(void) { return fs.id; }
-const char *term_fkey(int number) { return number == 1 ? "fm" : NULL; }
 static bool fail_write;
 static unsigned char disk[8192][512];
 char *fs_error_strings[20] = {[FR_DISK_ERR] = "I/O error", [FR_NO_PATH] = "No path"};
@@ -94,6 +93,13 @@ input_event_t keyboard_wait_ex(bool nomod, bool pressed) {
         assert(screen[0][26] == '|' && screen[0][27] == 'R');
         assert(strstr(screen[height - 2], "F1 Help F2 Copy F3 List F4 Edit F5 Run"));
         assert(strstr(screen[height - 1], "K/F7 Mkdir") && strstr(screen[height - 1], "Del"));
+    }
+    if (strstr(screen[0], "Prompt keys")) {
+        assert(strstr(screen[2], "F1 Help"));
+        assert(strstr(screen[3], "F2 FM - SD card"));
+        assert(strstr(screen[4], "F3 List last file"));
+        assert(strstr(screen[5], "F4 Edit last file / new"));
+        assert(strstr(screen[6], "F5 Run saved script"));
     }
     if (next->before) {
         const char *want = next->before;
@@ -318,8 +324,11 @@ int main(void) {
     format();
     create("demo.run", sizeof data);
     fm_remember("demo.run");
-    next = (Step[]){{KEY_SPACE, "@2 F1 fm"}, {0, NULL}};
+    next = (Step[]){{KEY_SPACE, "@0 Prompt keys"}, {0, NULL}};
     fm_prompt(1, script, edit, run);
+    assert(!next->key);
+    next = (Step[]){{KEY_ESC, "demo.run"}, {0, NULL}};
+    fm_prompt(2, script, edit, run);
     assert(!next->key);
     next = (Step[]){{KEY_ESC, "@0 /demo.run"}, {0, NULL}};
     fm_prompt(3, script, edit, run);
