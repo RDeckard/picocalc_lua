@@ -318,7 +318,7 @@ Same as `poll()` but does not clear it from the queue
 3. `string` - Key code or character, 0 if no key was pressed
 
 ## `wait([nomod], [onlypressed])`
-Wait for the next event that matches both filters. For example, `keys.wait(true, true)` waits for a new press and skips Ctrl, Alt and Shift themselves. Releasing Brk interrupts a script blocked in `keys.wait()`.
+Waits for the next key event that matches the filters. Releasing Brk interrupts a script blocked in `keys.wait()`.
 
 **Parameters**
 1. `nomod : boolean` - Ignore key events from modifier keys, default false
@@ -342,7 +342,7 @@ Checks if a specific key is currently pressed
 1. `boolean` - True if the key is currently held down, false otherwise
 
 ## `isAvailable([nomod], [onlypressed])`
-Check for an event without blocking. This discards events excluded by the filters and leaves the first match in the queue. For example, after `keys.isAvailable(true, true)` returns true, `keys.wait(true, true)` reads that event.
+Checks for a key event without blocking. Discards events excluded by the filters and leaves the first match in the queue.
 
 **Parameters**
 1. `nomod : boolean` - Ignore key events from modifier keys, default false
