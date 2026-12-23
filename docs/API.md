@@ -848,12 +848,12 @@ Gets the framebuffer mode currently active
 1. `integer` - `0` for direct drawing, `1` for PSRAM, `2` for RAM, as passed to [`enableBuffer`](#enablebuffermode)
 
 ## `loadBMPSprites(filename, [width], [height], [mask])`
-Loads a spritesheet to memory for blitting sprites to the screen. Formats supported are 24bit and 32bit BMP, sprites are indexed top left to bottom right as an atlas
+Load a bottom-up 24-bit or 32-bit BMP. The image width and height must each be a multiple of the corresponding sprite dimension. Sprites are numbered from the top left, across each row and then down.
 
 **Parameters**
 1. `filename : string` - The path for the BMP on disk to be loaded
 2. `width : number` - The width of each individual sprite, defaults to the entire width of the image if omitted
-3. `height : number` - The height of each individual sprite, defaults to the entire width of the image if omitted
+3. `height : number` - The height of each individual sprite, defaults to the full image height
 4. `mask : number` - The [`color`](#colors---color-functions-and-constants) to be used as transparent pixels for the sprites. Defaults to `RGB(255, 0, 255)`
 
 **Returns**
