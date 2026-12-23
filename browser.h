@@ -8,5 +8,6 @@ void sd_browser(bool (*is_script)(const char *name), const char *(*edit)(const c
 
 // Shortcuts at the built-in prompt use the last file opened, saved or run.
 void fm_remember(const char *path);
+void fm_prepare_prompt(bool (*script)(const char *));
 void fm_prompt(int key, bool (*script)(const char *), const char *(*edit)(const char *),
                void (*run)(const char *));

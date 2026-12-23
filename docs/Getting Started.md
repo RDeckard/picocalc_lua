@@ -46,7 +46,7 @@ An empty prompt shows the shortcuts along the bottom of the screen. The bar disa
 | F4 | Edit the last file. With no file, start a blank buffer. |
 | F5 | Run the saved script from SD. |
 
-With no last file, **F3** and **F5** open FM. These shortcuts work only on an empty prompt. Programs, FM and Kilo keep their own controls.
+Grey keys are inactive. **F3** needs a file and **F5** needs a saved script. Press **F2** to open FM or **F4** to start a new file when none is remembered. These shortcuts work only on an empty prompt. Programs, FM and Kilo keep their own controls.
 
 ## Browse the SD card
 

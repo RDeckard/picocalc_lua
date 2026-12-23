@@ -356,6 +356,7 @@ void lua_main() {
 		keyboard_flush();
 		lcd_buffer_enable(0);
 		term_set_blinking_cursor(true);
+		fm_prepare_prompt(is_script);
 		int length = term_readline(PROMPT, line, sizeof(line), &term_history);
 		term_set_blinking_cursor(false);
 

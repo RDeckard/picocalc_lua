@@ -16,7 +16,14 @@ static bool fail_write;
 static unsigned char disk[8192][512];
 char *fs_error_strings[20] = {[FR_DISK_ERR] = "I/O error", [FR_NO_PATH] = "No path"};
 DSTATUS disk_initialize(BYTE drive) { return drive; }
-DSTATUS disk_status(BYTE drive) { return drive; }
+static bool removed;
+DSTATUS disk_status(BYTE drive) { return removed ? STA_NOINIT : drive; }
+static unsigned disabled;
+static bool (*card_changed)(void);
+void term_prompt_keys(unsigned mask, bool (*changed)(void)) {
+    disabled = mask;
+    card_changed = changed;
+}
 DRESULT disk_ioctl(BYTE drive, BYTE cmd, void *data) {
     (void)data;
     assert(!drive && cmd == CTRL_SYNC);
@@ -100,6 +107,7 @@ input_event_t keyboard_wait_ex(bool nomod, bool pressed) {
         assert(strstr(screen[4], "F3 List last file"));
         assert(strstr(screen[5], "F4 Edit last file / new"));
         assert(strstr(screen[6], "F5 Run saved script"));
+        assert(strstr(screen[11], "Grey keys are unavailable."));
     }
     if (next->before) {
         const char *want = next->before;
@@ -323,7 +331,18 @@ int main(void) {
     // to the current card and follows a rename, never a delete.
     format();
     create("demo.run", sizeof data);
+    fm_remember(NULL);
+    fm_prepare_prompt(script);
+    assert(disabled == ((1u << 3) | (1u << 5)) && !card_changed);
+    next = (Step[]){{0, NULL}};
+    fm_prompt(3, script, edit, run);
+    fm_prompt(5, script, edit, run);
+    expected = "";
+    fm_prompt(4, script, edit, run);
+    assert(!expected);
     fm_remember("demo.run");
+    fm_prepare_prompt(script);
+    assert(!disabled && card_changed && !card_changed());
     next = (Step[]){{KEY_SPACE, "@0 Prompt keys"}, {0, NULL}};
     fm_prompt(1, script, edit, run);
     assert(!next->key);
@@ -340,6 +359,12 @@ int main(void) {
     fm_prompt(5, script, edit, run);
     assert(!expected);
     PLAY(NULL, TYPE('r'), TYPE('x'), KEY(ENTER), {KEY_ESC, "Renamed"});
+    fm_prepare_prompt(script);
+    assert(disabled == (1u << 5));
+    fm_prompt(5, script, edit, run);
+    next = (Step[]){{KEY_ESC, "@0 /x"}, {0, NULL}};
+    fm_prompt(3, script, edit, run);
+    assert(!next->key);
     expected = "/x";
     fm_prompt(4, script, edit, run);
     assert(!expected);
@@ -348,11 +373,33 @@ int main(void) {
     fm_prompt(4, script, edit, run);
     assert(!expected);
     create("demo.run", sizeof data);
+    fm_prepare_prompt(script);
+    assert(disabled == ((1u << 3) | (1u << 5)));
+    fm_remember("/demo.run");
+    fm_prepare_prompt(script);
+    assert(disabled == 0 && card_changed);
+    removed = true;
+    assert(card_changed());
+    removed = false;
+    fm_prepare_prompt(script);
+    assert(disabled == ((1u << 3) | (1u << 5)) && !card_changed);
+
+    // Replacing a card with one containing the same name must not re-enable it.
     fm_remember("/demo.run");
     format();
     create("demo.run", sizeof data);
-    next = (Step[]){{KEY_ESC, "demo.run"}, {0, NULL}};
+    next = (Step[]){{0, NULL}};
     fm_prompt(5, script, edit, run);
-    assert(!next->key);
+    fm_prepare_prompt(script);
+    assert(disabled == ((1u << 3) | (1u << 5)));
+    fm_remember("/demo.run");
+    fm_prepare_prompt(script);
+    assert(!disabled);
+    assert(f_unlink("demo.run") == FR_OK);
+    fm_prompt(3, script, edit, run);
+    fm_prompt(5, script, edit, run);
+    fm_prepare_prompt(script);
+    assert(disabled == ((1u << 3) | (1u << 5)));
+    puts("PASS prompt keys: no file, script, text, deletion, removal and remount");
     puts("PASS FM: navigation, help, run, list, edit, mkdir, rename, delete, copy, recovery, full card");
 }
