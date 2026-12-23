@@ -11,8 +11,6 @@ A Lua interpreter for PicoCalc. It contains a REPL, basic API to draw graphics, 
 
 You can find more credits running `credits()` at the Lua prompt
 
-This fork includes the [File Manager and prompt shortcuts](docs/Getting%20Started.md#file-manager), standby and [game controls](docs/API.md#game-buttons). Build from this branch to use them.
-
 ## Dependencies
 
 ```
@@ -46,6 +44,7 @@ Try [Balade, Piano, Bubble and Caisses](docs/Keyboard%20Examples.md) from the Lu
 | ON/OFF        | Enter or leave standby |
 | `standby`     | Standby at `lua>`      |
 | `poweroff`    | Shut down at `lua>`    |
+| F2 at `lua>`  | [File Manager](docs/Getting%20Started.md#file-manager) |
 | Ctrl-Alt-F1   | Reboot in BOOTSEL mode |
 | Ctrl-Alt-Del  | Reboot                 |
 | Enter         | Excute                 |

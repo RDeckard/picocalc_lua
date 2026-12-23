@@ -36,21 +36,19 @@ A card set up by v0.8.0 or earlier is brought to this layout the first time it s
 
 ## Prompt shortcuts
 
-An empty prompt shows the shortcuts along the bottom of the screen. The bar disappears when you start typing. Press **F1** or type `fkeys` for help and the name of the last file. The prompt remembers the last file opened or saved in Kilo or run from FM. Selecting a name in a pane leaves this choice unchanged.
+These shortcuts work at an empty `lua>` prompt. The prompt remembers the last file opened or saved in Kilo or run from FM.
 
 | Key | Action at `lua>` |
 |---|---|
-| F1 | Show prompt shortcuts. |
-| F2 | Open FM. |
+| F1 or `fkeys` | Show the shortcuts and the name of the last file. |
+| F2 | Open the File Manager (FM). |
 | F3 | Read the last file, one page at a time. |
 | F4 | Edit the last file. With no file, start a blank buffer. |
 | F5 | Run the saved script from SD. |
 
-Grey keys are inactive. **F3** needs a file and **F5** needs a saved script. Press **F2** to open FM or **F4** to start a new file when none is remembered. These shortcuts work only on an empty prompt. Programs, FM and Kilo keep their own controls.
-
 ## File Manager
 
-Type `fm` at the built-in `lua>` prompt. The old `browser` command still works. Both panes start at the SD root. To copy a file, open the destination folder on the right, press **Tab**, select the file on the left and press **F2**.
+Type `fm` or `browser` at the built-in `lua>` prompt. If you use the optional shell, type `exit` first. To copy a file, open the destination folder on the right, press **Tab**, select the file on the left and press **F2**.
 
 | Key | Action |
 |---|---|
@@ -71,24 +69,20 @@ Type `fm` at the built-in `lua>` prompt. The old `browser` command still works. 
 
 Press **N** or **Esc** at a confirmation to keep the original. Replacing a file needs space for a second copy. Paths can be up to 255 bytes including the leading slash.
 
-If FM reports a file such as `~FM00.BAK` or `~FM00.TMP`, check the destination folder. The `.BAK` file holds the previous version and the `.TMP` file holds the new copy. Compare them with the destination if present. Keep the version you need under a free name before deleting anything.
+If FM reports `~FM*.BAK` (previous file) or `~FM*.TMP` (new copy), check the destination folder. Use **F6** to rename the version you need.
 
-In Kilo, **F1** saves, **F5** runs the current text including unsaved edits and **F2** returns to both selections.
-
-This works without any shell files on the card. The optional SD shell still has its own single-pane browser. Type `exit` there to reach `lua>`.
+Press **F2** in Kilo to return to FM.
 
 ## Standby and power-off
 
-Tap ON/OFF to put the PicoCalc on standby. Tap it again to return to the same line or unsaved edit. Other keys stay inactive. A running script handles the button the next time it calls [`btn_update()`](API.md#game-buttons), waits for input or returns to the prompt. Try [Balade](../sd_files/lua/examples/balade.lua) to move a sprite with the arrow keys. Press Esc to exit.
+Tap ON/OFF to pause. Tap it again to resume with your unsaved edits intact. Some controllers leave a faint backlight on during standby. A running script handles the button the next time it calls [`btn_update()`](API.md#game-buttons), waits for input or returns to the prompt.
 
-At the built-in `lua>` prompt, type one of these commands on the PicoCalc keyboard and press Enter. Leave out the parentheses.
+At the built-in `lua>` prompt, type either command on the PicoCalc keyboard without parentheses and press Enter.
 
 * `standby` puts the device on standby.
 * `poweroff` turns it off. Save your work first. Holding ON/OFF also turns the device off.
 
-The prompt and the editor go on standby after five minutes without a key. Try `sys.autoStandby(30)` for 30 seconds or `sys.autoStandby(0)` to turn the timer off. [The setting](API.md#autostandbyseconds) lasts until restart. A script waiting for input can wait indefinitely. If you use the optional shell, type `exit` to reach `lua>`.
-
-Both lights return to their previous levels, with a minimum of 16 for the screen only. Some controllers leave a faint backlight on during standby. On a controller that signals a wake on GP9, the RP2040 can suspend both cores and most clocks. A 30-second timer checks for a missed wake. Without that signal, the Pico checks the button over I²C every 200 ms.
+The prompt and the editor go on standby after five minutes without a key. Try `sys.autoStandby(30)` for 30 seconds or `sys.autoStandby(0)` to turn the timer off. [The setting](API.md#autostandbyseconds) lasts until restart. The timer skips running scripts, even while they wait for input.
 
 ## Serial console
 
@@ -114,13 +108,13 @@ Once you are ready to write your own progams, see the [API reference](API.md) fo
 
 ## Editor
 
-PicoCalc Lua comes with an editor based on [kilo](https://github.com/snaptoken/kilo-src) built into the firmware. Kilo highlights Lua operators and constants such as `MAX_SPEED`, `colors.cyan` and `keys.right`, even before the first save. To launch it, call the `edit` command:
+PicoCalc Lua comes with an editor based on [kilo](https://github.com/snaptoken/kilo-src) built into the firmware. To launch it, call the `edit` command:
 
 ```lua
 edit([filename])
 ```
 
-Use `edit()` for a new buffer or `edit("demo.lua")` to open a file by name. Press **F1** to save to the SD card. For an unnamed buffer, enter an unused filename. If you see `Name taken`, press **F1** again and choose another name. Once you open or save a file, **F1** updates that file.
+If you omit `filename`, F1 asks for an unused name. `edit("demo.lua")` opens that file if it exists or creates it when you save.
 
 |               |                            |
 | ------------- | -------------------------- |
@@ -129,19 +123,17 @@ Use `edit()` for a new buffer or `edit("demo.lua")` to open a file by name. Pres
 | F2            | Quit                       |
 | F3            | Find                       |
 | F4            | Mark mode (select)         |
-| F5            | Run the current text       |
+| F5            | Run current file           |
 | Ctrl-X        | Cut (in mark mode)         |
 | Ctrl-C        | Copy (in mark mode)        |
 | Ctrl-V        | Paste clipboard            |
 | Ctrl-L        | Toggle line numbers        |
 
-Press **F5** to run the current text from memory, including unsaved changes. Press any key to return to the editor. You only need an SD card if your script accesses files on it.
-
-**F5** no longer leaves a copy in `~tmp.lua`. Save with **F1** before switching off. A power loss discards unsaved edits.
+You can try unsaved changes with F5, even without an SD card. Use F1 to save them to the SD card.
 
 An open file takes roughly one and three quarter times its size in memory: the 41 KB `shell.lua` needs a little over 70 KB of the 170 KB or so that a freshly started shell has free on an RP2350 board. `edit` refuses a file that does not fit, with `not enough memory`, and leaves it untouched. If memory runs out while editing, the status line says so; nothing already typed is lost, and F1 still saves.
 
-F1 writes the text to a file beside the original (`name.~tmp`) and renames it over the original only when all of it is written, so a save that fails partway (a full card, say) leaves the old file as it was. The card needs enough space for both copies. If a previous save left a `name.~tmp` file, check its contents and move it to a safe name before saving again.
+F1 writes the text to a file beside the original (`name.~tmp`) and renames it over the original only when all of it is written, so a save that fails partway (a full card, say) leaves the old file as it was. The card needs room for both for that moment. If `name.~tmp` already exists, check its contents and rename it before saving again.
 
 ### ComputerCraft editor
 
