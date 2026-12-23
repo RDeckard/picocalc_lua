@@ -36,21 +36,19 @@ A card set up by v0.8.0 or earlier is brought to this layout the first time it s
 
 ## Prompt shortcuts
 
-An empty prompt shows the shortcuts along the bottom of the screen. The bar disappears when you start typing. Press **F1** or type `fkeys` for help and the name of the last file. The prompt remembers the last file opened or saved in Kilo or run from FM. Selecting a name in a pane leaves this choice unchanged.
+These shortcuts work at an empty `lua>` prompt. The prompt remembers the last file opened or saved in Kilo or run from FM.
 
 | Key | Action at `lua>` |
 |---|---|
-| F1 | Show prompt shortcuts. |
-| F2 | Open FM. |
+| F1 or `fkeys` | Show the shortcuts and the name of the last file. |
+| F2 | Open the File Manager (FM). |
 | F3 | Read the last file, one page at a time. |
 | F4 | Edit the last file. With no file, start a blank buffer. |
 | F5 | Run the saved script from SD. |
 
-Grey keys are inactive. **F3** needs a file and **F5** needs a saved script. Press **F2** to open FM or **F4** to start a new file when none is remembered. These shortcuts work only on an empty prompt. Programs, FM and Kilo keep their own controls.
-
 ## File Manager
 
-Type `fm` at the built-in `lua>` prompt. The built-in File Manager also accepts `browser` as a shortcut. Both panes start at the SD root. To copy a file, open the destination folder on the right, press **Tab**, select the file on the left and press **F2**.
+Type `fm` or `browser` at the built-in `lua>` prompt. If you use the optional shell, type `exit` first. To copy a file, open the destination folder on the right, press **Tab**, select the file on the left and press **F2**.
 
 | Key | Action |
 |---|---|
@@ -71,11 +69,9 @@ Type `fm` at the built-in `lua>` prompt. The built-in File Manager also accepts 
 
 Press **N** or **Esc** at a confirmation to keep the original. Replacing a file needs space for a second copy. Paths can be up to 255 bytes including the leading slash.
 
-If FM reports a file such as `~FM00.BAK` or `~FM00.TMP`, check the destination folder. The `.BAK` file holds the previous version and the `.TMP` file holds the new copy. Compare them with the destination if present. Keep the version you need under a free name before deleting anything.
+If FM reports `~FM*.BAK` (previous file) or `~FM*.TMP` (new copy), check the destination folder. Use **F6** to rename the version you need.
 
-In Kilo, **F1** saves, **F5** runs the current text including unsaved edits and **F2** returns to both selections.
-
-File Manager was inspired by the [single-pane browser](../sd_files/lua/apps/browser/main.lua) in the optional SD shell. It runs without any shell files on the card. If the optional shell is running, type `exit` to reach `lua>`.
+Press **F2** in Kilo to return to FM.
 
 ## Serial console
 

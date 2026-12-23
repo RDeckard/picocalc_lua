@@ -39,6 +39,7 @@ Otherwise, follow the standard firmware flashing instructions for PicoCalc.
 
 |               |                        |
 | ------------- | ---------------------- |
+| F2 at `lua>`  | [File Manager](docs/Getting%20Started.md#file-manager) |
 | Ctrl-Alt-F1   | Reboot in BOOTSEL mode |
 | Ctrl-Alt-Del  | Reboot                 |
 | Enter         | Excute                 |
