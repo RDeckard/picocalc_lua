@@ -5,14 +5,16 @@
 //
 // FILE is edited in place, and "" starts the editor with no file name. KEYS is text typed as it stands,
 // with newlines ignored and these in angle brackets: F1-F5 UP DOWN LEFT RIGHT S-LEFT S-RIGHT HOME END PGUP
-// PGDN ENTER BS DEL ESC TAB C-TAB LT (a literal <), C-x for Ctrl with a letter, WAIT (six seconds pass)
-// and NAME*count to repeat one.
+// PGDN ENTER BS DEL ESC TAB C-TAB LT (a literal <), C-x for Ctrl with a letter, WAIT (six seconds pass),
+// CUT (interrupt the session) and NAME*count to repeat one.
 //
 // Environment:
 //   KILO_HEAP=n         allocations fail once n bytes are held
 //   KILO_FAIL_AT=n      the nth allocation fails, and KILO_FAIL_COUNT (default 2) in a row from there
 //   KILO_DISK=n         a file takes n bytes and then the card is full
 //   KILO_NORENAME=1     the card refuses to rename a file
+//   KILO_NOCARD=1       the SD card is absent
+//   KILO_RUN=swap|edit  simulate a card swap or a script editing the F5 copy
 //   KILO_SCREEN=path    the screen before the last key is written there as text, then as its colours
 //   KILO_RAW=path       everything sent to the terminal is written there
 //
@@ -151,6 +153,7 @@ input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 			*star = '\0';
 			count = atoi(star + 1);
 		}
+		if (!strcmp(name, "CUT")) _Exit(0);
 		if (!strcmp(name, "WAIT")) {
 			now += 6 * count;
 			continue;
@@ -298,6 +301,12 @@ void term_set_blinking_cursor(bool enabled) { (void)enabled; }
 
 static long disk_limit = -1;
 static int no_rename;
+static unsigned mount_id;
+
+// The root of the simulated card is the harness's working directory.
+static const char *card_path(const char *path) {
+	return path[0] == '/' ? path + 1 : path;
+}
 
 char *fs_error_strings[20] = {
 	"Succeeded", "disk error", "assertion failed", "not ready", "no file", "no path", "invalid name",
@@ -306,17 +315,26 @@ char *fs_error_strings[20] = {
 	"invalid parameter",
 };
 
+FRESULT f_stat(const char *path, void *info) {
+	(void)info;
+	if (getenv("KILO_NOCARD")) return FR_NOT_READY;
+	return access(card_path(path), F_OK) == 0 ? FR_OK : FR_NO_FILE;
+}
+
 int fs_exists(const char *path) {
-	return access(path, F_OK) == 0;
+	return f_stat(path, NULL) == FR_OK;
 }
 
 FRESULT f_open(FIL *fp, const char *path, BYTE mode) {
-	fp->f = fopen(path, (mode & FA_CREATE_NEW) ? "w+bx" : (mode & FA_CREATE_ALWAYS) ? "w+b" : "rb");
+	if (getenv("KILO_NOCARD")) return FR_NOT_READY;
+	fp->f = fopen(card_path(path), (mode & FA_CREATE_NEW) ? "w+bx" : (mode & FA_CREATE_ALWAYS) ? "w+b" : "rb");
 	if (!fp->f && errno == EEXIST) return FR_EXIST;
 	if (!fp->f) return FR_NO_FILE;
 	struct stat st;
 	fstat(fileno(fp->f), &st);
 	fp->size = st.st_size;
+	fp->obj.id = mount_id;
+	fp->obj.sclust = st.st_ino;
 	fp->written = 0;
 	return FR_OK;
 }
@@ -324,6 +342,11 @@ FRESULT f_open(FIL *fp, const char *path, BYTE mode) {
 FRESULT f_close(FIL *fp) {
 	fclose(fp->f);
 	return FR_OK;
+}
+
+FRESULT f_read(FIL *fp, void *buf, UINT len, UINT *read) {
+	*read = fread(buf, 1, len, fp->f);
+	return ferror(fp->f) ? FR_DISK_ERR : FR_OK;
 }
 
 FRESULT f_write(FIL *fp, const void *buf, UINT len, UINT *written) {
@@ -339,12 +362,14 @@ int f_eof(FIL *fp) {
 }
 
 FRESULT f_unlink(const char *path) {
-	if (remove(path) == 0) return FR_OK;
+	if (remove(card_path(path)) == 0) return FR_OK;
 	return errno == ENOENT ? FR_NO_FILE : FR_DENIED;
 }
 
 // as FatFs has it, a file is not renamed over another
 FRESULT f_rename(const char *from, const char *to) {
+	from = card_path(from);
+	to = card_path(to);
 	if (no_rename) return FR_DENIED;
 	if (access(to, F_OK) == 0) return FR_EXIST;
 	return rename(from, to) == 0 ? FR_OK : FR_NO_FILE;
@@ -391,6 +416,14 @@ int lua_load(lua_State *L, lua_Reader reader, void *data, const char *name, cons
 	const char *row;
 	while ((row = reader(L, data, &n)) && n) fwrite(row, 1, n, capture);
 	fclose(capture);
+	const char *action = getenv("KILO_RUN");
+	if (action && !strcmp(action, "swap")) mount_id++;
+	if (action && !strcmp(action, "edit")) {
+		FILE *draft = fopen("~f5-01.lua", "r+b");
+		if (!draft) abort();
+		fputs("X", draft);
+		fclose(draft);
+	}
 	return LUA_OK;
 }
 void lua_pre_script(lua_State *L) { (void)L; }

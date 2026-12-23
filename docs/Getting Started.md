@@ -131,6 +131,8 @@ If you omit `filename`, F1 asks for an unused name. `edit("demo.lua")` opens tha
 
 You can try unsaved changes with F5, even without an SD card. Use F1 to save them to the SD card.
 
+After a power cut, look for `~f5-*.lua` in the root of the SD card. Open the copy by name, e.g. `edit("/~f5-01.lua")`. It contains your edits up to that run. Saving with F1 or discarding changes with F2 removes the current session’s copy.
+
 An open file takes roughly one and three quarter times its size in memory: the 41 KB `shell.lua` needs a little over 70 KB of the 170 KB or so that a freshly started shell has free on an RP2350 board. `edit` refuses a file that does not fit, with `not enough memory`, and leaves it untouched. If memory runs out while editing, the status line says so; nothing already typed is lost, and F1 still saves.
 
 F1 writes the text to a file beside the original (`name.~tmp`) and renames it over the original only when all of it is written, so a save that fails partway (a full card, say) leaves the old file as it was. The card needs room for both for that moment. If `name.~tmp` already exists, check its contents and rename it before saving again.

@@ -18,6 +18,9 @@ def run(keys, start=True, name='work.lua', **env):
     os.mkdir(d)
     if start:
         shutil.copy(sample, os.path.join(d, 'work.lua'))
+    for path, data in env.pop('files', {}).items():
+        with open(os.path.join(d, path), 'wb') as f:
+            f.write(data)
     if env.pop('KEEP_RECOVERY', False):
         open(os.path.join(d,'work.lua.~tmp'), 'wb').write(b'recover')
     with open(os.path.join(d, 'keys'), 'w') as f:
@@ -69,13 +72,58 @@ for file in ('work.lua', ''):
 status,saved,_,raw,err=run('x = 42<ENTER><F5> <F2*4>',KILO_DISK=0)
 if saved!=sample_text or open(os.path.join(work,'run','ran.lua'),'rb').read()!=b'x = 42\n'+sample_text:
     fail('F5 changed the saved file or ran stale text')
-print('F5 source, unsaved state, and card isolation checked')
+print('F5 runs from memory and protects the original')
 
 status, saved, _, raw, err = run('#!picolua<ENTER><ENTER>x = 42<F5> <F2*4>', start=False)
 if status or open(os.path.join(work,'run','ran.lua'),'rb').read() != b'\n\nx = 42\n':
     fail('F5 line numbers with shebang and blank lines')
-if os.path.exists(os.path.join(work,'run','~tmp.lua')):
-    fail('F5 left a temporary file')
+
+def drafts():
+    folder = os.path.join(work, 'run')
+    return {f: open(os.path.join(folder, f), 'rb').read() for f in os.listdir(folder) if f.startswith('~')}
+
+# CUT ends the session without the explicit F2 discard.
+first, second = '~f5-01.lua', '~f5-02.lua'
+status, saved, _, _, _ = run('<F5><CUT>')
+if status or saved != sample_text or drafts():
+    fail('F5 wrote a copy without any edits')
+status, saved, _, _, _ = run('a=1<F5> <F5> x<CUT>', start=False, name='')
+if status or saved is not None or drafts() != {first: b'a=1\n'}:
+    fail('F5 did not keep just the last run after interruption')
+status, saved, _, _, _ = run('a<F5> b<F5><CUT>', start=False)
+if status or drafts() != {second: b'ab\n'}:
+    fail('F5 did not replace its own recovery copy')
+status, _, _, _, _ = run('a<F5> b<F5><CUT>', start=False, KILO_DISK=2)
+if status or drafts() != {first: b'a\n'} or open(os.path.join(work, 'run', 'ran.lua'), 'rb').read() != b'ab\n':
+    fail('a full card lost the previous copy or ran stale text')
+status, _, _, _, _ = run('a<F5><CUT>', start=False, name='', KILO_NOCARD=1)
+if status or drafts() or open(os.path.join(work, 'run', 'ran.lua'), 'rb').read() != b'a\n':
+    fail('F5 cannot run without a card')
+
+others = {'~tmp.lua': b'old', first: b'other session', second + '.~tmp': b'interrupted'}
+status, saved, _, raw, _ = run('a<F5> <F1><F2>', start=False, files=others)
+if status or saved != b'a\n' or drafts() != others or b'Recovery: /~f5-03.lua' not in raw:
+    fail('F1 removed a foreign copy or kept its own')
+status, _, _, _, _ = run('a<F5> <F1>demo.lua<ENTER><CUT>', start=False, name='')
+if status or drafts() or open(os.path.join(work, 'run', 'demo.lua'), 'rb').read() != b'a\n':
+    fail('Save As kept the draft or lost the edits')
+status, _, _, _, _ = run('a<F5> <F1><ESC><CUT>', start=False, name='')
+if status or drafts() != {first: b'a\n'}:
+    fail('cancelling Save As discarded recovery')
+status, saved, _, _, _ = run('a<F5> <F1><CUT>', KEEP_RECOVERY=True)
+if status or saved != sample_text or beside() != b'recover' or drafts() != {first: b'a' + sample_text}:
+    fail('failed F1 lost the F5 copy or the interrupted save')
+status, _, _, _, _ = run('a<F5> <F2*4>', start=False)
+if status or drafts():
+    fail('F2 discard kept the draft')
+status, _, _, _, _ = run('a<F5><CUT>', start=False, name='/~F5-01.LUA')
+if status or drafts() != {second: b'a\n'}:
+    fail('F5 took the name reserved for the original')
+for action, expected in [('swap', b'a\n'), ('edit', b'X\n')]:
+    status, _, _, _, _ = run('a<F5> <F1><F2>', start=False, KILO_RUN=action)
+    if status or drafts() != {first: expected}:
+        fail('F1 removed a copy after a card swap or script edit')
+print('F5 recovery, collisions, interruption, save and discard checked')
 
 # Check the actual terminal colour of each token, including on an unnamed buffer.
 tokens = [
