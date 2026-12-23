@@ -64,7 +64,7 @@ PicoCalc Lua comes with an editor based on [kilo](https://github.com/snaptoken/k
 edit([filename])
 ```
 
-Use `edit()` for a new buffer or `edit("demo.lua")` to open a file by name. Press **F1** to save to the SD card. For an unnamed buffer, enter an unused filename. If you see `Name taken`, press **F1** again and choose another name. Once you open or save a file, **F1** updates that file.
+If you omit `filename`, F1 asks for an unused name. `edit("demo.lua")` opens that file if it exists or creates it when you save.
 
 |               |                            |
 | ------------- | -------------------------- |
@@ -73,19 +73,17 @@ Use `edit()` for a new buffer or `edit("demo.lua")` to open a file by name. Pres
 | F2            | Quit                       |
 | F3            | Find                       |
 | F4            | Mark mode (select)         |
-| F5            | Run the current text       |
+| F5            | Run current file           |
 | Ctrl-X        | Cut (in mark mode)         |
 | Ctrl-C        | Copy (in mark mode)        |
 | Ctrl-V        | Paste clipboard            |
 | Ctrl-L        | Toggle line numbers        |
 
-Press **F5** to run the current text from memory, including unsaved changes. Press any key to return to the editor. You only need an SD card if your script accesses files on it.
-
-**F5** no longer leaves a copy in `~tmp.lua`. Save with **F1** before switching off. A power loss discards unsaved edits.
+You can try unsaved changes with F5, even without an SD card. Use F1 to save them to the SD card.
 
 An open file takes roughly one and three quarter times its size in memory: the 41 KB `shell.lua` needs a little over 70 KB of the 170 KB or so that a freshly started shell has free on an RP2350 board. `edit` refuses a file that does not fit, with `not enough memory`, and leaves it untouched. If memory runs out while editing, the status line says so; nothing already typed is lost, and F1 still saves.
 
-F1 writes the text to a file beside the original (`name.~tmp`) and renames it over the original only when all of it is written, so a save that fails partway (a full card, say) leaves the old file as it was. The card needs enough space for both copies. If a previous save left a `name.~tmp` file, check its contents and move it to a safe name before saving again.
+F1 writes the text to a file beside the original (`name.~tmp`) and renames it over the original only when all of it is written, so a save that fails partway (a full card, say) leaves the old file as it was. The card needs room for both for that moment. If `name.~tmp` already exists, check its contents and rename it before saving again.
 
 ### ComputerCraft editor
 
