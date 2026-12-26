@@ -298,6 +298,7 @@ set_pin(pin, bool)
 get_pin(pin)
 reset() -- reboot
 bootsel() -- reboot to usb
+bootloader() -- open the PicoCalc SD menu once
 
 # API: Misc
 

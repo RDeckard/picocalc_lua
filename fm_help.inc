@@ -23,6 +23,8 @@ static const char *const prompt_lines[] = {
     "#Last file",
     "@",
     "",
+    " bootloader   Open the OS menu on SD",
+    "",
     "#Try it",
     " Press Esc, then type at the prompt",
 #ifdef PC_RUBY
@@ -265,7 +267,17 @@ static const char *const power_lines[] = {
     " To turn off and lose edits, pause and tap X.",
     "",
     "#Switch OS",
-    " With the SD card in, hold F1 while turning on.",
+    " Type bootloader at the local prompt.",
+    " From a program, use",
+#ifdef PC_RUBY
+    ">Sys.bootloader",
+#else
+    ">sys.bootloader()",
+#endif
+    " Keep the SD card in. The Pico restarts.",
+    " Drafts on A: survive. Variables are lost.",
+    " A menu or save error keeps you here.",
+    " You can also hold F1 while turning on.",
     " The menu copies all of A: to the SD card,",
     " including saved drafts and preferences.",
     " B: files stay on the card. Use it to return.",

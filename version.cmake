@@ -10,7 +10,7 @@ if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/.git")
 endif()
 
 if ("${GIT_DESC}" STREQUAL "")
-	set(GIT_DESC "4f8acb6+RD4.3")
+	set(GIT_DESC "4f8acb6+RD4.4")
 endif()
 
 set(VERSION "const char* GIT_DESC=\"${GIT_DESC}\";\n")

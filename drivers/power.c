@@ -8,6 +8,8 @@
 #include "standby_io.h"
 #include "lcd.h"
 #include "term.h"
+#include "volume.h"
+#include "pc_bootmenu.h"
 #include <stdio.h>
 #include <string.h>
 #if PICO_RP2040
@@ -140,6 +142,13 @@ static void finish_request(bool saved) {
 // Core 0 only, outside interrupts. Power packets are ordered with drawing
 // and flash operations. Never wait here for a core-1 storage operation.
 static bool power_handle(uint32_t request) {
+    if (request == FIFO_BOOTLOADER) {
+        keyboard_pause();
+        // Keep core 1 parked. Do not let the next poll claim a fresh lease.
+        if (shutdown_disarm()) pc_menu_reboot();
+        keyboard_resume();
+        return false;
+    }
     if (request == FIFO_POWER_CHECK) {
         shutdown_tick(true);
         return shutdown_pending();
@@ -223,6 +232,31 @@ bool power_request(bool off) {
     return ok;
 }
 
+static bool menu_read(void *ctx, uint8_t *block) {
+    UINT got;
+    return f_read(ctx, block, 512, &got) == FR_OK && got == 512;
+}
+
+const char *power_bootloader(void) {
+    if (shutdown_pending()) return "Shutdown in progress";
+    if (!pc_menu_mapped()) return "PicoCalc bootloader not detected";
+    // Sync before validation: a running program may still have the menu
+    // file open for writing. Leave all its handles usable if we stay here.
+    if (!session_save(true)) return "Save failed. Check storage.";
+    if (!session_preferences_saved()) return "Cannot save brightness on A:";
+    FIL file;
+    if (f_open(&file, "B:/" PC_MENU_FILE, FA_READ) != FR_OK)
+        return "Cannot open B:/" PC_MENU_FILE;
+    // The resident uses Petit FatFs, which cannot mount exFAT.
+    bool exfat = file.obj.fs->fs_type == FS_EXFAT;
+    FSIZE_t size = f_size(&file);
+    bool valid = !exfat && size <= UINT32_MAX && pc_menu_valid(&file, (uint32_t)size, menu_read);
+    if (f_close(&file) != FR_OK || !valid)
+        return exfat ? "Menu needs FAT. exFAT unsupported." : "Invalid or unreadable " PC_MENU_FILE;
+    power_call(FIFO_BOOTLOADER);
+    return "BIOS busy or unavailable";
+}
+
 bool power_command(const char *line) {
 	line += strspn(line, " \t");
 	size_t n = strcspn(line, " \t");
@@ -230,9 +264,14 @@ bool power_command(const char *line) {
 	if (tail[strspn(tail, " \t")]) return false;
 	bool off = n == 8 && !memcmp(line, "poweroff", 8);
 	bool sleep = n == 7 && !memcmp(line, "standby", 7);
-	if (!off && !sleep) return false;
+	bool menu = n == 10 && !memcmp(line, "bootloader", 10);
+	if (!off && !sleep && !menu) return false;
 	if (keyboard_serial_input()) {
 		puts("Use the PicoCalc keyboard for power commands.");
+		return true;
+	}
+	if (menu) {
+		puts(power_bootloader());
 		return true;
 	}
 	if (off) puts("Powering off...");

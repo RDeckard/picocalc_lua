@@ -135,6 +135,8 @@ bool session_save(bool shutdown) {
     if (!save_error) save_light(true);
     return !save_error;
 }
+// A failed LCD write never vetoes power-off. A voluntary switch can wait.
+bool session_preferences_saved(void) { return pending_lcd==persisted_lcd; }
 bool session_resume(void) { return saved; }
 bool session_clear(void) {
     // If restoration failed, the user is closing a different document.

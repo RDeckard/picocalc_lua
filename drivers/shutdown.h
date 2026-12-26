@@ -7,6 +7,7 @@
 typedef enum { SD_IDLE, SD_REQUEST, SD_COMMITTED, SD_CANCELLED, SD_STOPPED, SD_UNKNOWN } Shutdown;
 void shutdown_tick(bool force);
 Shutdown shutdown_check(void);
+bool shutdown_disarm(void);
 Shutdown shutdown_answer(bool saved);
 void shutdown_finish(Shutdown result);
 bool shutdown_enabled(void);

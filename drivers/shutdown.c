@@ -72,6 +72,28 @@ Shutdown shutdown_check(void) {
     return SD_UNKNOWN;
 }
 
+// Core 0 only, with the scanner paused. Older controllers never claimed a
+// lease. A live power request takes precedence over a voluntary reboot.
+bool shutdown_disarm(void) {
+    if (shutdown_pending()) return false;
+    if (!shutdown_enabled()) return true;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        int r = exchange(0);
+        if (r == CLAIMED) r = exchange(DISARM);
+        if (r == AVAILABLE) {
+            atomic_store(&registered, false);
+            return true;
+        }
+        if (r == REQUEST || r == ACK) {
+            observe(r);
+            return false;
+        }
+    }
+    // A lost reply can hide a successful DISARM. Recheck our lease promptly.
+    next_probe = standby_ms();
+    return false;
+}
+
 Shutdown shutdown_answer(bool saved) {
     if (atomic_load(&state) == SD_COMMITTED) return SD_COMMITTED;
     bool sent = false;

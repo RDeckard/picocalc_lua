@@ -82,9 +82,10 @@ Press **Esc** in Kilo to return to FM. If a save message is visible, the first E
 
 Tap ON/OFF to pause. Tap it again to resume with your unsaved edits intact. Some controllers leave a faint backlight on during standby. A running script handles the button the next time it calls [`btn_update()`](API.md#game-buttons), waits for input or returns to the prompt.
 
-At the built-in `lua>` prompt, type either command on the PicoCalc keyboard without parentheses and press Enter.
+At the built-in `lua>` prompt, type a command on the PicoCalc keyboard without parentheses and press Enter.
 
 * `standby` puts the device on standby.
+* `bootloader` opens the OS menu. Keep the SD card in the PicoCalc. The Pico restarts and loses variables. See [`sys.bootloader()`](API.md#bootloader) for use in a script.
 * `poweroff` turns it off. Save your work first. Holding ON/OFF also turns the device off.
 
 With BIOS RD4 and the screen on, release **ON/OFF** as soon as `Powering off...` appears. In standby, press and hold briefly, then release. The screen stays off. If saving fails, the screen comes on. In the warning, **Esc** returns to your work so you can save it. To turn off and lose unsaved changes, pause and tap **X**. Your last good save remains available.

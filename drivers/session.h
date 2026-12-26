@@ -7,6 +7,7 @@ unsigned session_error(void);
 void session_destination(const char *file);
 char session_drive(void);
 bool session_save(bool shutdown);
+bool session_preferences_saved(void);
 void session_idle(void);
 bool session_available(void);
 unsigned session_visible_lcd(void);

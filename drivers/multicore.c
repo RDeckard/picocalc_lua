@@ -16,7 +16,7 @@ void handle_multicore_fifo() {
 			continue;
 		}
 		if ((packet >= FIFO_STANDBY && packet <= FIFO_POWEROFF) ||
-		    (packet >= FIFO_POWER_CHECK && packet <= FIFO_POWER_ABORT)) {
+		    (packet >= FIFO_POWER_CHECK && packet <= FIFO_BOOTLOADER)) {
 			power_queue(packet);
 			break;
 		}

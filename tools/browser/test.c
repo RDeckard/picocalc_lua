@@ -520,7 +520,7 @@ int main(void) {
 #endif
     next = (Step[]){{KEY_RIGHT, "@2 Editor"}, {KEY_RIGHT, "@2 " LANG},
         {KEY_RIGHT, "@2 Pixels"}, {KEY_RIGHT, "@2 Standby"},
-        GREY(PROMPT_LIST | PROMPT_RUN), {KEY_RIGHT, "@12 (none)"},
+        GREY(PROMPT_LIST | PROMPT_RUN), {KEY_HOME, "@14 bootloader"}, {KEY_RIGHT, "@12 (none)"},
         {KEY_RIGHT, "@2 File Manager"}, {KEY_ESC, "@2 Editor"}, {0, NULL}};
     fm_editor_help();
     assert(!next->key);

@@ -38,6 +38,7 @@ enum FIFO_CODES {
     FIFO_POWER_NOTICE,
     FIFO_POWER_COMMIT,
     FIFO_POWER_ABORT,
+    FIFO_BOOTLOADER,
 };
 
 void multicore_fifo_push_string(const char* string, size_t len);

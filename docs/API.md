@@ -13,6 +13,7 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 	- [`autoStandby([seconds])`](#autostandbyseconds)
 	- [`reset()`](#reset)
 	- [`bootsel()`](#bootsel)
+	- [`bootloader()`](#bootloader)
 	- [`setOutput(pin, dir)`](#setoutputpin-dir)
 	- [`getPin(pin)`](#getpinpin)
 	- [`setPin(pin, state)`](#setpinpin-state)
@@ -238,6 +239,11 @@ Resets the Pico
 
 ## `bootsel()`
 Resets the Pico in BOOTSEL mode
+
+## `bootloader()`
+Call `sys.bootloader()` to open the SD menu once. A compatible PicoCalc bootloader must already be installed. Keep the SD card with `BOOT2040.UF2` (Pico 1) or `BOOT2350.UF2` (Pico 2 W) in the slot.
+
+PicoLua saves a pending editor draft on A: even when called from F5, synchronizes open files and checks the menu file. On success the Pico restarts and variables are lost. A save, menu or BIOS handoff error raises a Lua error without restarting. Use `pcall(sys.bootloader)` to handle it in a script.
 
 ## `setOutput(pin, dir)`
 Sets a GPIO pin as output or input

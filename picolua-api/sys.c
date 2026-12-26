@@ -14,6 +14,7 @@
 
 #include "modules.h"
 #include "../drivers/keyboard.h"
+#include "../drivers/power.h"
 #include "../drivers/fs.h"
 #include "../drivers/sound.h"
 #include "../drivers/lcd.h"
@@ -75,6 +76,11 @@ static int l_get_free_memory(lua_State* L) {
 static int l_reset(lua_State *L) {
 	watchdog_reboot(0, 0, 0);
 	return 0;
+}
+
+static int l_bootloader(lua_State *L) {
+	luaL_argcheck(L, lua_gettop(L) == 0, 1, "expected no arguments");
+	return luaL_error(L, "%s", power_bootloader());
 }
 
 static int l_bootsel(lua_State *L) {
@@ -293,6 +299,7 @@ int luaopen_sys(lua_State *L) {
 		{"stackFree", l_stack_free},
 		{"reset", l_reset},
 		{"bootsel", l_bootsel},
+		{"bootloader", l_bootloader},
 		{"setOutput", l_set_output},
 		{"getPin", l_get_pin},
 		{"setPin", l_set_pin},

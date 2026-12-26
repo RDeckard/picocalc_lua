@@ -33,7 +33,13 @@ make
 
 **Before switching OS**, back up your files and keep the same SD card with this PicoCalc. Use the storage-aware menu for your board. A direct USB flash or a menu that does not protect storage can erase internal files.
 
-For the current menu, take `SD/pico/pico1-apps/PicoLua.uf2` for Pico 1 or `SD/pico2_w/pico2-apps/PicoLua.uf2` for Pico 2 W from the distribution. At the end of the distribution build, `loader/declare.py` adds the storage declaration to each packaged UF2 in `SD/`. The raw SDK images in `apps/` lack this declaration. If you rebuild, repeat the packaging step before installing. Only the earlier catalogue menu requires a matching `/UF2Loader/OS.BIN`.
+For a storage-aware UF2 Loader, use the packaged `PicoLua.uf2`. When building from source, run this from the repository root with your board, raw UF2 and the version in your build. Example for Pico 1:
+
+```sh
+python3 tools/package_sd.py pico build/picolua.uf2 PicoLua.uf2 4f8acb6+RD4.4
+```
+
+Copy the result to `pico1-apps/` on the SD. For Pico 2 W, use `pico2_w`, its own build and `pico2-apps/`. The menu uses the declaration in the packaged file to protect internal data when switching OS.
 
 Hold **F1** at power-on and check the names and backup action before confirming.
 
@@ -51,6 +57,7 @@ Try [Balade, Piano, Bubble and Caisses](docs/Keyboard%20Examples.md) from the Lu
 | Hold ON/OFF   | [Shut down](docs/Getting%20Started.md#standby-and-power-off) |
 | `standby`     | Standby at `lua>`      |
 | `poweroff`    | Shut down at `lua>`    |
+| `bootloader`  | Open the SD menu at `lua>` |
 | F1            | [Help](docs/Getting%20Started.md#prompt-shortcuts) in the prompt, File Manager or editor |
 | F2 at `lua>`  | [File Manager](docs/Getting%20Started.md#file-manager) |
 | Ctrl-Alt-F1   | Reboot in BOOTSEL mode |
