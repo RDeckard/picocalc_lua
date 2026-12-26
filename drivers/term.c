@@ -1,4 +1,5 @@
 #include "term.h"
+#include "browser.h"
 
 #include "pico/stdlib.h"
 #include "pico/stdio.h"
@@ -777,7 +778,15 @@ int term_readline(const char* prompt, char* buffer, int max_length, history_t* h
 				term_set_blinking_cursor(cursor_was_enabled);
 				return -(event.code - KEY_F1 + 1);
 			}
-			if (event.code == 'c' && event.modifiers & MOD_CONTROL) {
+			if (history && size && !event.modifiers && event.code == KEY_F1) {
+                // Help owns the display, never the line buffer or its cursor.
+                term_set_blinking_cursor(false);
+                check_prompt_file();
+                fm_line_help(disabled_keys);
+                term_clear();
+                stdio_picocalc_out_chars(prompt, strlen(prompt));
+                term_set_blinking_cursor(true);
+            } else if (event.code == 'c' && event.modifiers & MOD_CONTROL) {
 				term_erase_input(size);
 				size = cursor = 0;
 			} else if (event.code == 'l' && event.modifiers & MOD_CONTROL) {

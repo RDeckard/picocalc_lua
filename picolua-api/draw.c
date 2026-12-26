@@ -8,6 +8,9 @@
 #include "../drivers/lcd.h"
 #include "../drivers/draw.h"
 #include "../drivers/fs.h"
+#ifdef PC_STORAGE
+#include "volume.h"
+#endif
 #include "modules.h"
 
 #define spritesheet "Spritesheet"

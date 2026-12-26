@@ -1,11 +1,16 @@
 # the boot banner and sys.version show this string: a tagged checkout
 # reads v0.6.0, later commits v0.6.0-5-g9e11580 and local edits add a +
-execute_process(COMMAND git describe --tags --always --dirty=+
-	OUTPUT_VARIABLE GIT_DESC ERROR_QUIET)
-string(STRIP "${GIT_DESC}" GIT_DESC)
+# An archive inside another repository must not inherit its revision.
+set(GIT_DESC "")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/.git")
+    execute_process(COMMAND git describe --tags --always --dirty=+
+        WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+        OUTPUT_VARIABLE GIT_DESC ERROR_QUIET)
+    string(STRIP "${GIT_DESC}" GIT_DESC)
+endif()
 
 if ("${GIT_DESC}" STREQUAL "")
-	set(GIT_DESC "unknown")
+	set(GIT_DESC "4f8acb6+RD4.3")
 endif()
 
 set(VERSION "const char* GIT_DESC=\"${GIT_DESC}\";\n")

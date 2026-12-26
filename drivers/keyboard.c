@@ -11,7 +11,10 @@
 #include "buttons.h"
 #include "../interrupt.h"
 #include "power.h"
+#include "session.h"
+#include "shutdown.h"
 #include "standby_io.h"
+#include "standby.h"
 #include "serial.h"
 
 #define KBD_MOD    i2c1
@@ -89,46 +92,61 @@ int standby_exchange(uint8_t reg, uint8_t arg) {
 	return (reply[1] << 8) | reply[0];
 }
 
-static int i2c_kbd_write(unsigned char* data, int size) {
-	if (atomic_load(&i2c_in_use) == true) return 0;
-	atomic_store(&i2c_in_use, true);
-	int retval = i2c_write_timeout_us(KBD_MOD, KBD_ADDR, data, size, false, I2C_TIMEOUT);
-	atomic_store(&i2c_in_use, false);
-	if (retval == PICO_ERROR_GENERIC || retval == PICO_ERROR_TIMEOUT) {
-		printf("i2c_kbd_write: i2c write error\n");
-		return 0;
-	}
-	return 1;
+// A register selection and its reply form a single bus transaction.
+static int keyboard_register(uint8_t command) {
+    if (atomic_exchange(&i2c_in_use, true)) return -1;
+    uint8_t bytes[2];
+    bool ok = i2c_write_timeout_us(KBD_MOD,KBD_ADDR,&command,1,false,I2C_TIMEOUT)==1 &&
+        i2c_read_timeout_us(KBD_MOD,KBD_ADDR,bytes,2,false,I2C_TIMEOUT)==2;
+    atomic_store(&i2c_in_use,false);
+    return ok ? bytes[0] | (bytes[1]<<8) : -1;
 }
 
-static int i2c_kbd_read(unsigned char* data, int size) {
-	if (atomic_load(&i2c_in_use) == true) return 0;
-	atomic_store(&i2c_in_use, true);
-	int retval = i2c_read_timeout_us(KBD_MOD, KBD_ADDR, data, size, false, I2C_TIMEOUT);
-	atomic_store(&i2c_in_use, false);
-	if (retval == PICO_ERROR_GENERIC || retval == PICO_ERROR_TIMEOUT) {
-		printf("i2c_kbd_read: i2c read error\n");
-		return 0;
-	}
-	return 1;
+// Single I2C bus, shared by the scanner and the RD4 handshake. Take the
+// existing lock for a complete request/reply, never across a flash write.
+static bool lights_ready, lcd_restored;
+static int light_request(uint8_t reg, uint8_t level) {
+    for (int attempt=0; attempt<4; ++attempt) {
+        if (!atomic_exchange(&i2c_in_use,true)) {
+            int reply=standby_exchange(reg,level);
+            atomic_store(&i2c_in_use,false);
+            if (reply>=0 && (reply&255)==(reg&127)) return reply>>8;
+        }
+        standby_delay_ms(10);
+    }
+    return -1;
 }
 
-static int i2c_kbd_command(unsigned char command) {
-	return i2c_kbd_write(&command, 1);
+void keyboard_lights_start(void) {
+    // Core 0, before launching the interpreter. A Pico reboot need not reset
+    // the controller. Never restore keyboard brightness from storage.
+    lights_ready=true;
+    light_request(REG_ID_BK2|0x80,0);
 }
 
-static int i2c_kbd_queue_size() {
-	if (!i2c_kbd_command(REG_ID_KEY)) return 0; // Read queue size 
-	unsigned short result = 0;
-	if (!i2c_kbd_read((unsigned char*)&result, 2)) return 0;
-	return result & 0x1f; // bits beyond that mean something different
+void keyboard_lcd_restore(unsigned level) {
+    if (!lights_ready) return;
+    if (level<16 || level>255) level=16;
+    // Don't learn the preceding OS's setting if the controller was unavailable.
+    lcd_restored = light_request(REG_ID_BKL|0x80,level)>=0;
 }
 
-static unsigned short i2c_kbd_read_key() {
-	if (!i2c_kbd_command(REG_ID_FIF)) return 0;
-	unsigned short result = 0;
-	if (!i2c_kbd_read((unsigned char*)&result, 2)) return KEY_NONE;
-	return result;
+int keyboard_lcd_read(bool checkpoint) {
+    if (!lights_ready || !lcd_restored || standby_dark()) return -1;
+    if (checkpoint) return light_request(REG_ID_BKL,0);
+    // Cheap poll from the idle loop. Skip a busy bus.
+    int reply=keyboard_register(REG_ID_BKL);
+    return reply>=0 && (reply&255)==REG_ID_BKL ? reply>>8 : -1;
+}
+
+static int i2c_kbd_queue_size(void) {
+    int r=keyboard_register(REG_ID_KEY);
+    return r<0 ? 0 : r&31;
+}
+
+static unsigned short i2c_kbd_read_key(void) {
+    int r=keyboard_register(REG_ID_FIF);
+    return r<0 ? KEY_NONE : r;
 }
 
 static void update_modifiers(unsigned short value) {
@@ -405,6 +423,17 @@ bool keyboard_has_key(bool nomod, bool onlypressed) {
 	return false;
 }
 
+static keyboard_callback_t wait_hook;
+static unsigned wait_epoch;
+
+void keyboard_set_wait_hook(keyboard_callback_t callback) {
+    wait_hook = callback;
+}
+
+// Invalidate an open confirmation across standby or a power dialog, even if
+// the system clock stopped or a key is already waiting when the UI resumes.
+unsigned keyboard_wait_epoch(void) { return wait_epoch; }
+
 input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 	input_event_t event;
 	while(true) {
@@ -414,16 +443,26 @@ input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 		absolute_time_t deadline = make_timeout_time_ms(auto_standby * 1000u);
 		// a program waiting here is one a Ctrl-C on the serial console cannot interrupt, so it gets it as a key
 		serial_ctrl_c_is_key(true);
-		while (!keyboard_key_available()) {
+		while (shutdown_pending() || !keyboard_key_available()) {
+            if (shutdown_pending()) {
+                wait_epoch++;
+                shutdown_service();
+                // The user may have spent longer than the idle delay deciding.
+                deadline = make_timeout_time_ms(auto_standby * 1000u);
+                continue;
+            }
+			session_idle();
 			if (interrupt_callback && should_interrupt) {
 				serial_ctrl_c_is_key(false);
 				return (input_event_t){KEY_STATE_PRESSED, 0, KEY_ENTER};
 			}
 			if (atomic_load(&standby_requested) || (automatic && time_reached(deadline))) {
 				atomic_store(&standby_requested, false);
+				wait_epoch++;
 				power_request(false);
 				deadline = make_timeout_time_ms(auto_standby * 1000u);
 			}
+			if (wait_hook) wait_hook();
 			if (idle_callback) idle_callback();
 			tight_loop_contents();
 		}
@@ -458,15 +497,15 @@ int keyboard_init() {
 	critical_section_init(&button_lock);
 	queue_init(&key_fifo, sizeof(input_event_t), KBD_BUFFER_SIZE);
 	while (i2c_kbd_read_key() != 0); // Drain queue
+	shutdown_tick(true);
 	keyboard_resume();
 	return 0;
 }
 
 int get_battery(bool* charging) {
-	if (!i2c_kbd_command(REG_ID_BAT)) return -1;
-	int result = 0;
-	if (!i2c_kbd_read((unsigned char*)&result, 2)) return -1;
-	result >>= 8;
+	int result=keyboard_register(REG_ID_BAT);
+    if (result<0) return -1;
+    result >>= 8;
 	if (charging) *charging = (result & 1<<7) != 0;
 	return result & ~(1<<7);
 }

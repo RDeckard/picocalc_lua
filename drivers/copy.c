@@ -1,5 +1,8 @@
 #include <stddef.h>
 #include "fs.h"
+#ifdef PC_STORAGE
+#include "volume.h"
+#endif
 
 // Both the file browser and the language binding use this path. Only an
 // output created here can ever be removed, even for FAT case/alias matches.

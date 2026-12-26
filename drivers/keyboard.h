@@ -177,6 +177,9 @@ typedef struct {
 typedef void (*keyboard_callback_t)(void);
 
 int keyboard_init();
+void keyboard_lights_start(void);
+void keyboard_lcd_restore(unsigned level);
+int keyboard_lcd_read(bool checkpoint);
 void keyboard_pause(void);
 void keyboard_resume(void);
 bool keyboard_serial_input(void);
@@ -191,6 +194,9 @@ void keyboard_restart(void);
 void keyboard_set_interrupt_callback(keyboard_callback_t callback);
 void keyboard_set_screenshot_callback(keyboard_callback_t callback);
 void keyboard_set_idle_callback(keyboard_callback_t callback);
+// Single UI owner, main interpreter core only. Never called by an IRQ.
+void keyboard_set_wait_hook(keyboard_callback_t callback);
+unsigned keyboard_wait_epoch(void);
 unsigned char keyboard_getstate(unsigned char code);
 // Non-consuming per-frame queries for the local keyboard.
 void keyboard_buttons_begin(void);

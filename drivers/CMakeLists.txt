@@ -24,6 +24,12 @@ target_sources(drivers INTERFACE
 	multicore.c
 	power.c
 	standby.c
+	shutdown.c
+	session.c
+	volume.c
+	internal.c
+	littlefs/lfs.c
+	littlefs/lfs_util.c
 	standby_io.c
 )
 

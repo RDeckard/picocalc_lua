@@ -17,6 +17,9 @@
 #include <string.h>
 
 #include "ff.h"
+#ifdef PC_STORAGE
+#include "volume.h"
+#endif
 
 /*
 ** This file uses only the official API of Lua.

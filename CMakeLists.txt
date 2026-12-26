@@ -33,6 +33,8 @@ set(PICO_SDK_FETCH_FROM_GIT_TAG ${sdkVersion})
 include(pico_sdk_import.cmake)
 
 project(picolua)
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/drivers)
+add_compile_definitions(PC_STORAGE=1 PC_LUA=1 LFS_NO_DEBUG LFS_NO_WARN LFS_NO_ERROR LFS_NO_ASSERT)
 # a failed allocation returns NULL instead of halting the device, so Lua can
 # raise "not enough memory" and draw.enableBuffer can report false
 add_compile_definitions(PICO_MALLOC_PANIC=0)
@@ -140,3 +142,9 @@ add_custom_target(flash
 		COMMAND cp picolua.uf2 /run/media/favre/RP2350/
 		DEPENDS picolua
 )
+
+target_compile_definitions(picolua PRIVATE PC_STORAGE=1 PC_LUA=1
+    LFS_NO_DEBUG LFS_NO_WARN LFS_NO_ERROR LFS_NO_ASSERT)
+target_link_libraries(picolua  hardware_flash pico_unique_id)
+set_source_files_properties(drivers/littlefs/lfs.c drivers/littlefs/lfs_util.c
+    drivers/internal.c drivers/session.c drivers/volume.c PROPERTIES COMPILE_OPTIONS "-Os")

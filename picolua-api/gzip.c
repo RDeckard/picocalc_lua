@@ -7,6 +7,9 @@
 #include <lauxlib.h>
 
 #include "ff.h"
+#ifdef PC_STORAGE
+#include "volume.h"
+#endif
 #include "uzlib.h"
 
 #define GZIP_READER    "GzipReader"

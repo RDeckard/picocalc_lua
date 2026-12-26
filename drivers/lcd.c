@@ -21,6 +21,9 @@
 #include "lcd_lut.h"
 #include "default_font.h"
 #include "fs.h"
+#ifdef PC_STORAGE
+#include "volume.h"
+#endif
 #include "../pico_fatfs/fatfs/ff.h"
 
 #define LCD_SCK 10
@@ -48,6 +51,7 @@ uint lcd_offset;
 uint8_t* framebuffer;
 int framebuffer_mode;
 int lcd_current_height;
+static int panel_scroll;
 
 uint16_t lcd_tmpbuf[LCD_TMPBUF_SIZE];
 
@@ -496,6 +500,7 @@ void lcd_scroll_local(int lines) {
 	} else {
 		// Direct mode: use hardware scroll (cumulative position)
 		lines %= MEM_HEIGHT;
+		panel_scroll = lines;
 		uint8_t cmd[] = {0x37, (lines >> 8), (lines & 0xFF)};
 		lcd_write_cmd(cmd, 3);
 	}
@@ -522,6 +527,47 @@ font_t font = {
 // be drawn from flash and has a glyph buffer of its own
 static const u8 default_glyphs[] = DEFAULT_GLYPHS;
 static u16 default_colorbuf[DEFAULT_GLYPH_WIDTH * DEFAULT_GLYPH_HEIGHT];
+
+// Core 0, after the display FIFO has drained. Use the existing line buffer
+// and built-in font even if a script changed fonts or exhausted the heap.
+// Direct writes preserve both the terminal shadow and the app framebuffer.
+void lcd_power_notice(const char *title, const char *advice, const char *back, const char *off) {
+    const char *lines[] = {title, advice, back, off};
+    const int width = advice ? 304 : 212;
+    const int height = advice ? 128 : 44;
+    const int first = (height - 16 - (off ? 84 : back ? 56 : advice ? 28 : 0)) / 2;
+    const int left = (LCD_WIDTH - width) / 2;
+    const int top = (LCD_HEIGHT - height) / 2;
+    const u16 base = RGB(12, 24, 42), accent = RGB(120, 224, 240);
+    const u16 warn = RGB(255, 202, 92);
+    for (int y = 0; y < height; ++y) {
+        const int border = y < 2 || y >= height - 2;
+        for (int x = 0; x < width; ++x) {
+            lcd_tmpbuf[x] = border || x < 2 || x >= width - 2 ? accent : base;
+        }
+        if (y >= first) {
+            const int row = (y - first) / 28;
+            const int scan = ((y - first) % 28) / 2;
+            if (scan < DEFAULT_GLYPH_HEIGHT && row < 4 && lines[row]) {
+                const char *text = lines[row];
+                int x = (width - (int)strlen(text) * DEFAULT_GLYPH_WIDTH * 2) / 2;
+                const u16 ink = row == 3 || (!row && back) ? warn : 0xffff;
+                while (*text && x >= 0 && x + DEFAULT_GLYPH_WIDTH * 2 <= width) {
+                    const u8 bits = default_glyphs[(u8)*text++ * DEFAULT_GLYPH_HEIGHT + scan];
+                    for (int bit = 0; bit < DEFAULT_GLYPH_WIDTH; ++bit, x += 2)
+                        if (bits & (0x80 >> bit)) lcd_tmpbuf[x] = lcd_tmpbuf[x + 1] = ink;
+                }
+            }
+        }
+        int offset = framebuffer_mode == LCD_BUFFERMODE_DIRECT ? panel_scroll : 0;
+        lcd_direct_draw(lcd_tmpbuf, left, (top + y + offset) % lcd_current_height, width, 1);
+    }
+}
+
+void lcd_restore_buffer(void) {
+    if (framebuffer_mode != LCD_BUFFERMODE_DIRECT)
+        lcd_flush_rows(8, LCD_WIDTH - 8, 96, LCD_HEIGHT - 96);
+}
 
 int lcd_load_font(const char* filename) {
 	if (font.glyphs && font.glyphs != default_glyphs) free(font.glyphs);

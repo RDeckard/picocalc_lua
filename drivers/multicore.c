@@ -10,8 +10,14 @@ void handle_multicore_fifo() {
 	// take first FIFO packet and pass to different handlers
 	while (multicore_fifo_rvalid()) {
 		uint32_t packet = multicore_fifo_pop_blocking_inline();
-		if (packet == FIFO_STANDBY || packet == FIFO_POWEROFF) {
-			power_queue(packet == FIFO_POWEROFF);
+		if (packet == FIFO_FLASH_PARK) {
+			extern void flash_park_core0(void);
+			flash_park_core0();
+			continue;
+		}
+		if ((packet >= FIFO_STANDBY && packet <= FIFO_POWEROFF) ||
+		    (packet >= FIFO_POWER_CHECK && packet <= FIFO_POWER_ABORT)) {
+			power_queue(packet);
 			break;
 		}
 		

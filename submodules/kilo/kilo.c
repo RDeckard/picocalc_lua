@@ -19,6 +19,12 @@
 #include "term.h"
 #include "lcd.h"
 #include "fs.h"
+#ifdef PC_STORAGE
+#include "volume.h"
+#else
+extern bool pc_internal(const char *);
+extern FRESULT pc_replace(const char *,const char *);
+#endif
 #include "browser.h"
 #include "sound.h"
 #include "corelua.h"
@@ -28,14 +34,14 @@
 
 #define KILO_VERSION "0.2-PicoLua"
 #define KILO_TAB_STOP 2
-#define KILO_QUIT_TIMES 3
 #define KILO_ROW_STEP 256
 #define KILO_SCRATCH_STEP 64
 #define KILO_OUT_SIZE 512
 
-#define STATUS_NOMEM   "\x1b[7;91m!! Out of memory !!\x1b[m Save (F1) and quit (F2)"
-
-#define STATUS_DEFAULT "\x1b[7mF1\x1b[27m Save \x1b[7mF2\x1b[27m Quit \x1b[7mF3\x1b[27m Find \x1b[7mF4\x1b[27m Mark \x1b[7mF5\x1b[27m Run"
+#define STATUS_NOMEM   "\x1b[7;91m!! Out of memory !!\x1b[m F2 Save  Esc Quit"
+#define STATUS_DEFAULT "\x1b[7mF1\x1b[27m Help \x1b[7mF2\x1b[27m Save \x1b[7mF3\x1b[27m Find \x1b[7mF4\x1b[27m Mark \x1b[7mF5\x1b[27m Run \x1b[7mEsc\x1b[27m Quit"
+#define STATUS_COMPACT "F1Help F2Save F3Find F4Mark F5Run Esc"
+#define STATUS_SHORT "F1Help F2Save Esc"
 #define STATUS_MARK    "Mark Mode \x1b[7m^X\x1b[27m Cut \x1b[7m^C\x1b[27m Copy \x1b[7m^V\x1b[27m Paste \x1b[7mESC\x1b[27m Leave"
 #define SAVE_SUFFIX ".~tmp"
 
@@ -143,7 +149,10 @@ struct editorConfig {
 	char *filename;
 	bool has_file; // Only replace a file we have opened or saved.
 	char statusmsg[128];
-	time_t statusmsg_time;
+	enum { BAR_KEYS, BAR_INFO, BAR_ERROR, BAR_QUIT, BAR_INPUT } bar;
+    uint32_t bar_start, bar_ms;
+    unsigned quit_epoch, quit_seconds;
+    bool refresh_bar, discard_blocked;
 	struct editorSyntax *syntax;
 	enum editorMode mode;
 	bool redraw_rows;
@@ -211,6 +220,8 @@ struct editorSyntax HLDB[] = {
 /*** prototypes ***/
 
 void editorSetStatusMessage(const char *fmt, ...);
+static void editorNotice(unsigned ms, const char *fmt, ...);
+static void editorKeys(void);
 void editorRefreshScreen();
 char *editorPrompt(char *prompt, void (*callback)(char *, int));
 void editorEnterExitMark();
@@ -879,6 +890,8 @@ void editorIndentMark(int tab) {
 
 /*** file i/o ***/
 
+#include "editor_session.inc"
+
 const char *editorOpen(const char *filename) {
 	FIL fp;
 	FRESULT res;
@@ -910,12 +923,13 @@ const char *editorOpen(const char *filename) {
 		if (res == FR_NOT_ENOUGH_CORE || E.nomem) return "not enough memory";
 		if (res != FR_OK) return fs_error_strings[res];
 		E.has_file = true;
+		if (!fingerprint(filename,&original_crc)) return "Cannot verify file";
 		fm_remember(filename);
 	}
 	return NULL;
 }
 
-static bool editorWriteFile(const char *filename, struct recovery *draft) {
+static bool editorWriteFile(const char *filename, struct recovery *draft, bool replace) {
 	int len = 0;
 	UINT wlen;
 
@@ -963,8 +977,10 @@ static bool editorWriteFile(const char *filename, struct recovery *draft) {
 
 	if (res == FR_OK && !full) {
 		// FatFs refuses to rename over a file that appeared during the first save.
-		if (!draft && E.has_file) res = f_unlink(filename);
-		if (res == FR_OK || res == FR_NO_FILE) {
+		bool replacing = replace && pc_internal(filename);
+        if (replacing) res = pc_replace(target,filename);
+        else if (replace) res = f_unlink(filename);
+		if (!replacing && (res == FR_OK || res == FR_NO_FILE)) {
 			res = f_rename(target, filename);
 			if (res != FR_OK) {
 				// the copy beside is now the only one on the card, so it is kept and named
@@ -982,7 +998,7 @@ static bool editorWriteFile(const char *filename, struct recovery *draft) {
 		editorSetStatusMessage("Can't save! Card is full");
 		return false;
 	}
-	editorSetStatusMessage("%d bytes written on disk", len);
+	editorNotice(1500, "%d bytes written to %c:", len, pc_internal(filename) ? 'A' : 'B');
 	return true;
 }
 
@@ -1027,7 +1043,7 @@ static bool editorKeepDraft(void) {
 		if (fs_exists(beside)) continue;
 
 		// Publish a complete new copy before removing the previous one.
-		if (!editorWriteFile(next.path, &next)) return false;
+		if (!editorWriteFile(next.path, &next, false)) return false;
 		if (strcmp(E.draft.path, next.path)) editorDiscardDraft();
 		E.draft = next;
 		return true;
@@ -1035,33 +1051,58 @@ static bool editorKeepDraft(void) {
 	return false;
 }
 
-void editorSave(void) {
-	char *filename = E.filename;
-	if (!filename) {
-		filename = editorPrompt("Save as: %s (ESC to cancel)", NULL);
-		if (!filename) {
-			editorSetStatusMessage("Save aborted");
-			return;
-		}
-	}
-
-	if (!E.has_file && fs_exists(filename)) {
-		free(filename);
-		E.filename = NULL;
-		editorSetStatusMessage("Name taken. F1: choose another name");
-		return;
-	}
-	if (!editorWriteFile(filename, NULL)) {
-		if (!E.filename) free(filename);
-		return;
-	}
-	if (!E.filename) {
-		E.filename = filename;
-		editorSelectSyntaxHighlight();
-	}
-	editorDiscardDraft();
-	E.has_file = true;
-	E.dirty = 0;
+// Save As always requires a free name. Keep the current binding and the
+// recovery point until the new file exists and has passed read-back.
+static void saveDocument(bool as) {
+    if (!as && E.filename && E.has_file) {
+        uint32_t current;
+        if (!fingerprint(E.filename,&current) || current!=original_crc) {
+            E.has_file=false;
+            editorSetStatusMessage("File changed. Use F2 to save as.");
+            free(E.filename); E.filename=NULL;
+            return;
+        }
+    }
+    bool prompt = as || !E.filename;
+    char *filename = prompt ? editorPrompt("Save as: %s (ESC to cancel)", NULL) : E.filename;
+    if (!filename) {
+        editorNotice(1500, "Save aborted");
+        return;
+    }
+    bool replace = !as && E.has_file;
+    if (!replace && fs_exists(filename)) {
+        free(filename);
+        if (!prompt) E.filename=NULL;
+        editorSetStatusMessage(as ? "Name taken. Ctrl+S: choose another" :
+                               "Name taken. F2: choose another name");
+        return;
+    }
+    if (!editorWriteFile(filename, NULL, replace)) {
+        if (prompt) free(filename);
+        else if (!E.has_file && !pc_internal(filename)) {
+            free(E.filename); E.filename=NULL;
+            editorSetStatusMessage("Check SD. F2: save as A:/name");
+        }
+        return;
+    }
+    uint32_t verified;
+    if (!fingerprint(filename,&verified)) {
+        if (prompt) free(filename);
+        editorSetStatusMessage("Check the saved file");
+        return;
+    }
+    if (prompt) {
+        free(E.filename);
+        E.filename=filename;
+        editorSelectSyntaxHighlight();
+    }
+    editorDiscardDraft();
+    E.has_file=true;
+    original_crc=verified;
+    if (!session_clear()) { editorSetStatusMessage("Saved. Draft still present."); return; }
+    observed=last_edit=0;
+    draft_warning=warned=false;
+    E.dirty = 0;
 	fm_remember(E.filename);
 }
 
@@ -1311,7 +1352,7 @@ void editorDrawRows(struct abuf *ab, int margin) {
 	E.redraw_rows = false;
 }
 
-int strlenWithoutANSI(char* msg, int* real_len) {
+int strlenWithoutANSI(const char* msg, int* real_len) {
 	bool in_escape = 0;
 	int count = 0;
 	if (real_len) (*real_len) = 0;
@@ -1328,8 +1369,12 @@ int strlenWithoutANSI(char* msg, int* real_len) {
 void editorDrawStatusBar(struct abuf *ab) {
 	abAppend(ab, "\x1b[7m", 4);
 	char status[80], rstatus[80];
-	int len = snprintf(status, sizeof(status), "%.20s %s",
-		E.filename ? E.filename : "[No Name]",
+	const char *name = E.filename ? E.filename : "[No Name]";
+    const char *prefix = "";
+    if (E.filename && !pc_internal(name) && strncasecmp(name,"B:",2))
+        prefix = *name=='/' ? "B:" : "B:/";
+    int len = snprintf(status, sizeof(status), "%s%.20s %s",
+        prefix, name,
 		E.dirty ? "(modified)" : "");
 	int rlen = snprintf(rstatus, sizeof(rstatus), "%d/%d \x1b[92m %d%%",
 		E.cy + 1, E.numrows,
@@ -1352,20 +1397,37 @@ void editorDrawStatusBar(struct abuf *ab) {
 	abAppend(ab, "\r\n", 2);
 }
 
+static void editorKeys(void) {
+    E.bar = BAR_KEYS;
+    E.refresh_bar = true;
+}
+
+static void editorQuitText(unsigned seconds) {
+    E.quit_seconds = seconds;
+    const char *label = E.screencols >= 46 ?
+        "Unsaved  F2 Save+quit  X Discard  Esc Back  %us" :
+        E.screencols >= 33 ? "Unsaved F2Save XDrop Esc Back %us" :
+        "F2Save XDrop Esc %us";
+    snprintf(E.statusmsg, sizeof E.statusmsg, label, seconds);
+    E.refresh_bar = true;
+}
+
 void editorDrawMessageBar(struct abuf *ab) {
-	if (time(NULL) - E.statusmsg_time > 5)
-		editorSetStatusMessage(STATUS_DEFAULT);
-	abAppend(ab, "\x1b[K", 3);
-	int msglen = 0;
-	strlenWithoutANSI(E.statusmsg, &msglen);
-	abAppend(ab, E.statusmsg, msglen);
+    const char *msg = E.statusmsg;
+    if (E.bar == BAR_KEYS)
+        msg = E.mode == MODE_MARK ? STATUS_MARK : E.screencols >= 46 ? STATUS_DEFAULT :
+              E.screencols >= 37 ? STATUS_COMPACT : STATUS_SHORT;
+    abAppend(ab, "\x1b[K", 3);
+    int msglen;
+    strlenWithoutANSI(msg, &msglen);
+    abAppend(ab, msg, msglen);
+    abAppend(ab, "\x1b[m", 3);
+    E.refresh_bar = false;
 }
 
 void editorRefreshScreen() {
 	int margin = editorScroll();
 
-	// permanent statuses
-	if (E.mode == MODE_MARK) editorSetStatusMessage(STATUS_MARK);
 
 	struct abuf ab;
 	ab.len = 0;
@@ -1388,12 +1450,49 @@ void editorRefreshScreen() {
 	abFlush(&ab);
 }
 
+// Storage failures remain readable until the next deliberate action.
+// Never infer that a prompt or an error is transient from its wording.
 void editorSetStatusMessage(const char *fmt, ...) {
-	va_list ap;
-	va_start(ap, fmt);
-	vsnprintf(E.statusmsg, sizeof(E.statusmsg), fmt, ap);
-	va_end(ap);
-	E.statusmsg_time = time(NULL);
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(E.statusmsg, sizeof E.statusmsg, fmt, ap);
+    va_end(ap);
+    E.bar = BAR_ERROR;
+    E.refresh_bar = true;
+}
+
+static void editorNotice(unsigned ms, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(E.statusmsg, sizeof E.statusmsg, fmt, ap);
+    va_end(ap);
+    E.bar = BAR_INFO;
+    E.bar_ms = ms;
+    E.bar_start = standby_ms();
+    E.refresh_bar = true;
+}
+
+static bool editorExpired(void) {
+    return (E.bar == BAR_QUIT && E.quit_epoch != keyboard_wait_epoch()) ||
+           (uint32_t)(standby_ms() - E.bar_start) >= E.bar_ms;
+}
+
+// Run only in the main editor's input loop, never over Help or a running script.
+static void editorIdle(void) {
+    if (E.bar == BAR_INFO || E.bar == BAR_QUIT) {
+        uint32_t elapsed = standby_ms() - E.bar_start;
+        if (editorExpired()) editorKeys();
+        else if (E.bar == BAR_QUIT) {
+            unsigned next = 5 - elapsed / 1000;
+            if (next != E.quit_seconds) editorQuitText(next);
+        }
+    }
+    // A background checkpoint must not replace a question or a filename.
+    if (draft_warning && E.bar == BAR_KEYS && E.dirty) {
+        draft_warning = false;
+        editorSetStatusMessage("Draft failed. F2 Save  Ctrl+S Save as");
+    }
+    if (E.refresh_bar) editorRefreshScreen();
 }
 
 /*** input ***/
@@ -1408,19 +1507,20 @@ char *editorPrompt(char *prompt, void (*callback)(char *, int)) {
 
 	while (1) {
 		editorSetStatusMessage(prompt, buf);
+		E.bar = BAR_INPUT;
 		editorRefreshScreen();
 
 		int c = editorReadKey();
 		if (c == DEL_KEY || c == CTRL_H || c == BACKSPACE) {
 			if (buflen != 0) buf[--buflen] = '\0';
 		} else if (c == '\x1b') {
-			editorSetStatusMessage(STATUS_DEFAULT);
+			editorKeys();
 			if (callback) callback(buf, c);
 			free(buf);
 			return NULL;
 		} else if (c == '\r') {
 			if (buflen != 0) {
-				editorSetStatusMessage(STATUS_DEFAULT);
+				editorKeys();
 				if (callback) callback(buf, c);
 				return buf;
 			}
@@ -1528,7 +1628,7 @@ void editorEnterExitMark() {
 		E.marky = E.cy;
 	} else {
 		E.mode = MODE_INSERT;
-		editorSetStatusMessage(STATUS_DEFAULT);
+		editorKeys();
 		E.redraw_rows = true;
 	}
 }
@@ -1571,7 +1671,8 @@ static const char *readEditor(lua_State *L, void *data, size_t *len) {
 }
 
 static void runProgram(void) {
-	bool backed_up = E.dirty && editorKeepDraft();
+	bool stored = E.dirty && checkpoint(true);
+	bool backed_up = E.dirty && !stored && editorKeepDraft();
 	term_clear();
 	keyboard_flush();
 	term_set_blinking_cursor(false);
@@ -1597,38 +1698,81 @@ static void runProgram(void) {
 	keyboard_wait_ex(false, true);
 	term_clear();
 	if (backed_up) editorSetStatusMessage("Recovery: %s", E.draft.path);
-	else if (E.dirty) editorSetStatusMessage("No SD recovery copy for this run");
+	else if (stored) editorNotice(1500, "Draft saved in A:");
+	else if (E.dirty) editorSetStatusMessage("No recovery copy for this run");
 	E.redraw_rows = true;
 }
 
+static void editorAskQuit(void) {
+    keyboard_flush();
+    E.discard_blocked = keyboard_getstate('x') || keyboard_getstate('X');
+    E.bar = BAR_QUIT;
+    E.bar_ms = 5000;
+    E.bar_start = standby_ms();
+    E.quit_epoch = keyboard_wait_epoch();
+    editorQuitText(5);
+}
+
+static int editorConfirmQuit(int key) {
+    // Recheck at dispatch as well as while idle. At the deadline the old
+    // decision has expired even if a key arrived before the next redraw.
+    if (editorExpired() || key == ESC) {
+        editorKeys();
+        return 0;
+    }
+    if (key == KEY_F2) {
+        editorKeys();
+        saveDocument(false);
+        return !E.dirty;
+    }
+    if (key != 'x' && key != 'X') return 0;
+    if (E.discard_blocked) {
+        editorKeys();
+        return 0;
+    }
+    if (!session_clear()) {
+        editorSetStatusMessage("Cannot discard draft");
+        return 0;
+    }
+    editorDiscardDraft();
+    return 1;
+}
+
 int editorProcessKeypress() {
-	static int quit_times = KILO_QUIT_TIMES;
+    keyboard_set_wait_hook(editorIdle);
+    int c = editorReadKey();
+    keyboard_set_wait_hook(NULL);
+    if (E.bar == BAR_QUIT) return editorConfirmQuit(c);
+    if (E.bar == BAR_INFO || E.bar == BAR_ERROR) {
+        editorKeys();
+        if (c == ESC) return 0;
+    }
+    if (c == KEY_F1) {
+        fm_editor_help();
+        E.redraw_rows = true;
+        return 0;
+    }
+    bool handled = true;
+    if (E.mode == MODE_INSERT) {
+        switch (c) {
+            case CTRL_C:
+            case CTRL_X:
+                break;
 
-	int c = editorReadKey();
-	bool handled = true;
-	// keypresses for specific modes only
-	if (E.mode == MODE_INSERT) {
-		switch (c) {
-			case CTRL_C:
-			case CTRL_X:
-			case ESC:
-				break;
+            case ESC:
+                if (!E.dirty) return 1;
+                editorAskQuit();
+                break;
 
-			case KEY_F1:
-				editorSave();
-				break;
+            case CTRL_S:
+                saveDocument(true);
+                break;
 
-			case KEY_F2:
-				if (E.dirty && quit_times > 0) {
-					editorSetStatusMessage("\x1b[7;91m!! Unsaved !!\x1b[m"
-						"Press F2 %d more times to quit.", quit_times);
-					quit_times--;
-					return 0;
-				}
-				editorDiscardDraft();
-				return 1;
+            case KEY_F2:
+                saveDocument(false);
+                break;
 
-			case KEY_F3:
+            case KEY_F3:
 				editorFind();
 				break;
 
@@ -1649,7 +1793,6 @@ int editorProcessKeypress() {
 		}
 	} else if (E.mode == MODE_MARK) {
 		switch (c) {
-			case KEY_F1:
 			case KEY_F2:
 			case KEY_F3:
 			case KEY_F5:
@@ -1723,7 +1866,8 @@ int editorProcessKeypress() {
 				break;
 	
 			case CTRL_L:
-				E.linenums = !E.linenums;
+				if (session_lines(!E.linenums)) E.linenums = !E.linenums;
+                else editorNotice(3000, "Cannot save preference");
 				E.redraw_rows = true;
 				break;
 	
@@ -1739,7 +1883,6 @@ int editorProcessKeypress() {
 		}
 	}
 
-	quit_times = KILO_QUIT_TIMES;
 	return 0;
 }
 
@@ -1767,11 +1910,13 @@ void initEditor() {
 	E.filename = NULL;
 	E.has_file = false;
 	E.statusmsg[0] = '\0';
-	E.statusmsg_time = 0;
+	editorKeys();
 	E.syntax = NULL;
 	E.redraw_rows = true;
 	E.mode = MODE_INSERT;
-	E.linenums = false;
+	E.linenums = session_show_lines();
+    last_edit=observed=0;
+    draft_warning=warned=false; original_crc=0;
 
 	if (getWindowSize(&E.screenrows, &E.screencols) == -1) die("getWindowSize");
 	E.screenrows -= 2;
@@ -1794,6 +1939,7 @@ static void editorFree() {
 	E.filename = NULL;
 }
 
+const char session_sentinel[]="";
 const char *start_editor(lua_State* L, const char* filename) {
 	// F5 can call edit() again. Kilo owns one editor buffer.
 	if (L_state) return "editor already open";
@@ -1808,6 +1954,7 @@ const char *start_editor(lua_State* L, const char* filename) {
 
 	const char *err = NULL;
 	if (!editorScratch(KILO_SCRATCH_STEP)) err = "not enough memory";
+	else if (filename==session_sentinel) err = restore_editor();
 	else if (filename && filename[0] != '\0') err = editorOpen(filename);
 	if (err) {
 		editorFree();
@@ -1816,19 +1963,25 @@ const char *start_editor(lua_State* L, const char* filename) {
 		return err;
 	}
 
-	editorSetStatusMessage(STATUS_DEFAULT);
+	session_watch(checkpoint);
+    if (filename == session_sentinel) editorNotice(3000, "Recovered draft. F2 Save");
 
-	while (1) {
-		if (E.nomem) {
-			E.nomem = false;
-			// mark mode shows its own status line and takes neither F1 nor F2
-			if (E.mode == MODE_MARK) editorEnterExitMark();
-			editorSetStatusMessage(STATUS_NOMEM);
-			E.redraw_rows = true;
-		}
+    bool memory_failure = false;
+    while (1) {
+        // Redrawing a long line can itself fail. Report that failure once,
+        // without drowning out a later save result or quit confirmation.
+        bool failed = E.nomem;
+        E.nomem = false;
+        if (failed && !memory_failure && E.bar != BAR_QUIT) {
+            if (E.mode == MODE_MARK) editorEnterExitMark();
+            editorSetStatusMessage(STATUS_NOMEM);
+            E.redraw_rows = true;
+        }
+        memory_failure = failed;
 		editorRefreshScreen();
 		if (editorProcessKeypress() != 0) break;
 	}
+	session_watch(NULL);
 
 	editorFree();
 

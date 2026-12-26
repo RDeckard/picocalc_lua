@@ -1,2 +1,2 @@
 <F3>local<ENTER>A<F3>total<RIGHT><RIGHT><LEFT><ENTER>B<F3>zzz<ESC>C<F3>  total<ENTER>D
-<F3>line 3<DOWN><DOWN><UP><ENTER>E<F3>return<RIGHT*9><ENTER>F<F3>M<BS>nested<ENTER>G<F1><F2>
+<F3>line 3<DOWN><DOWN><UP><ENTER>E<F3>return<RIGHT*9><ENTER>F<F3>M<BS>nested<ENTER>G<F2><ESC><ESC>

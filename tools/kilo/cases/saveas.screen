@@ -36,8 +36,8 @@ local n = 12 -- named later
 ~
 ~
 ~
-work.lua                                     3/4  87%
-64 bytes written on disk
+B:/work.lua                                  3/4  87%
+F1 Help F2 Save F3 Find F4 Mark F5 Run Esc Quit
 yyyyy...o.rr.cccccccccccccc
 ccccccccc
 ccccccccccc
@@ -77,4 +77,4 @@ cc.......mmm
 
 
 #################################################GGGG
-
+##......##......##......##......##.....###

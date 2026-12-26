@@ -5,6 +5,9 @@
 #include "pico/time.h"
 
 #include "fs.h"
+#ifdef PC_STORAGE
+#include "volume.h"
+#endif
 
 static FATFS global_fs;
 static bool card_shown, card_changing;

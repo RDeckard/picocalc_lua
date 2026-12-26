@@ -61,20 +61,40 @@ for n in names:
             fail('%s: the %s is not what %s expects' % (n, ext, os.path.basename(path)))
 print('cases: %d run' % len(names))
 
+# Expected behaviour, including the instant the countdown reaches zero.
+def exit_case(keys, expected, **opts):
+    code, data, screen, raw, err = run(keys, start=False, STRICT_KEYS=1, **opts)
+    if code or data != expected or b'Unsaved' not in raw:
+        fail('exit %s got %r (%s)' % (keys,data,err[:160]))
+    return raw
+
+exit_case('a<ESC><MS*4999>x',None)
+for ms in [5000,5001]:
+    exit_case('a<ESC><MS*%d>x<F2><ESC><ESC>'%ms,b'ax\n')
+exit_case('a<ESC><WAKE>x<F2><ESC><ESC>',b'ax\n')
+exit_case('a<ESC><ENTER><ESC>b<ESC><F2>',b'ab\n')
+exit_case('a<ESC>xq<ESC><F2>',b'aq\n',HOLD_X=1)
+exit_case('a<ESC><F2><ESC><ESC>x',None,KILO_DISK=0)
+exit_case('a<ESC><ESC>b<F2><MS*1499><ESC>c<ESC><F2>',b'abc\n')
+exit_case('a<F2><MS*1500>b<ESC><F2>',b'ab\n')
+exit_case('a<F3><ESC>b<F4><ESC>c<ESC><F2>',b'abc\n')
+print('PASS editor decisions, timeout, wake, held X, save error, one Esc per level')
+
+
 # F5 must run unsaved edits even with no room on disk or no filename.
 for file in ('work.lua', ''):
-    status,saved,_,raw,err=run('6 * 7<F5> <F2*4>',start=False,name=file,KILO_DISK=0)
+    status,saved,_,raw,err=run('6 * 7<F5> <ESC><ESC>x',start=False,name=file,KILO_DISK=0)
     ran=os.path.join(work,'run','ran.lua')
     if status or saved is not None or not os.path.exists(ran) or open(ran,'rb').read()!=b'6 * 7\n':
         fail('F5 requires no file: %s %s' % (file,err[:200]))
     if b'Unsaved' not in raw:
         fail('F5 cleared dirty state')
-status,saved,_,raw,err=run('x = 42<ENTER><F5> <F2*4>',KILO_DISK=0)
+status,saved,_,raw,err=run('x = 42<ENTER><F5> <ESC><ESC>x',KILO_DISK=0)
 if saved!=sample_text or open(os.path.join(work,'run','ran.lua'),'rb').read()!=b'x = 42\n'+sample_text:
     fail('F5 changed the saved file or ran stale text')
 print('F5 runs from memory and protects the original')
 
-status, saved, _, raw, err = run('#!picolua<ENTER><ENTER>x = 42<F5> <F2*4>', start=False)
+status, saved, _, raw, err = run('#!picolua<ENTER><ENTER>x = 42<F5> <ESC><ESC>x', start=False)
 if status or open(os.path.join(work,'run','ran.lua'),'rb').read() != b'\n\nx = 42\n':
     fail('F5 line numbers with shebang and blank lines')
 
@@ -82,7 +102,7 @@ def drafts():
     folder = os.path.join(work, 'run')
     return {f: open(os.path.join(folder, f), 'rb').read() for f in os.listdir(folder) if f.startswith('~')}
 
-# CUT ends the session without the explicit F2 discard.
+# CUT ends the session without an explicit discard.
 first, second = '~f5-01.lua', '~f5-02.lua'
 status, saved, _, _, _ = run('<F5><CUT>')
 if status or saved != sample_text or drafts():
@@ -101,28 +121,28 @@ if status or drafts() or open(os.path.join(work, 'run', 'ran.lua'), 'rb').read()
     fail('F5 cannot run without a card')
 
 others = {'~tmp.lua': b'old', first: b'other session', second + '.~tmp': b'interrupted'}
-status, saved, _, raw, _ = run('a<F5> <F1><F2>', start=False, files=others)
+status, saved, _, raw, _ = run('a<F5> <F2><ESC><ESC>', start=False, files=others)
 if status or saved != b'a\n' or drafts() != others or b'Recovery: /~f5-03.lua' not in raw:
-    fail('F1 removed a foreign copy or kept its own')
-status, _, _, _, _ = run('a<F5> <F1>demo.lua<ENTER><CUT>', start=False, name='')
+    fail('F2 removed a foreign copy or kept its own')
+status, _, _, _, _ = run('a<F5> <F2>demo.lua<ENTER><CUT>', start=False, name='')
 if status or drafts() or open(os.path.join(work, 'run', 'demo.lua'), 'rb').read() != b'a\n':
     fail('Save As kept the draft or lost the edits')
-status, _, _, _, _ = run('a<F5> <F1><ESC><CUT>', start=False, name='')
+status, _, _, _, _ = run('a<F5> <F2><ESC><CUT>', start=False, name='')
 if status or drafts() != {first: b'a\n'}:
     fail('cancelling Save As discarded recovery')
-status, saved, _, _, _ = run('a<F5> <F1><CUT>', KEEP_RECOVERY=True)
+status, saved, _, _, _ = run('a<F5> <F2><CUT>', KEEP_RECOVERY=True)
 if status or saved != sample_text or beside() != b'recover' or drafts() != {first: b'a' + sample_text}:
-    fail('failed F1 lost the F5 copy or the interrupted save')
-status, _, _, _, _ = run('a<F5> <F2*4>', start=False)
+    fail('failed F2 lost the F5 copy or the interrupted save')
+status, _, _, _, _ = run('a<F5> <ESC><ESC>x', start=False)
 if status or drafts():
-    fail('F2 discard kept the draft')
+    fail('Explicit discard kept the draft')
 status, _, _, _, _ = run('a<F5><CUT>', start=False, name='/~F5-01.LUA')
 if status or drafts() != {second: b'a\n'}:
     fail('F5 took the name reserved for the original')
 for action, expected in [('swap', b'a\n'), ('edit', b'X\n')]:
-    status, _, _, _, _ = run('a<F5> <F1><F2>', start=False, KILO_RUN=action)
+    status, _, _, _, _ = run('a<F5> <F2><ESC><ESC>', start=False, KILO_RUN=action)
     if status or drafts() != {first: expected}:
-        fail('F1 removed a copy after a card swap or script edit')
+        fail('F2 removed a copy after a card swap or script edit')
 print('F5 recovery, collisions, interruption, save and discard checked')
 
 # Check the actual terminal colour of each token, including on an unnamed buffer.
@@ -136,7 +156,7 @@ tokens = [
 ]
 for filename in ('', 'TEST.LUA'):
     script='<ENTER>'.join(''.join(word for word, _ in row) for row in tokens)
-    status, _, screen, _, _ = run(script+'<F2*4>', start=False, name=filename)
+    status, _, screen, _, _ = run(script+'<ESC>x', start=False, name=filename)
     lines = screen.decode().splitlines()
     for i, row in enumerate(tokens):
         tints = ''.join(colour * len(word) for word, colour in row).rstrip('.')
@@ -144,55 +164,55 @@ for filename in ('', 'TEST.LUA'):
             fail(f'colours {filename!r}, line {i+1}: {lines[40+i]!r}, expected {tints!r}')
 print('syntax colours checked in named and unsaved buffers')
 
-status, saved, _, raw, err = run('X<F1><F2*4>', KEEP_RECOVERY=True)
+status, saved, _, raw, err = run('X<F2><ESC><ESC>x', KEEP_RECOVERY=True)
 if status or saved != sample_text or beside() != b'recover':
-    fail('F1 overwrote an interrupted save')
-print('F1 protects pre-existing recovery file')
+    fail('F2 overwrote an interrupted save')
+print('F2 protects pre-existing recovery file')
 
 # A rejected Save As must not bind the buffer to the existing file.
-status, saved, _, raw, err = run('draft<F1>work.lua<ENTER><F1><ESC><F2*4>', name='')
+status, saved, _, raw, err = run('draft<F2>work.lua<ENTER><F2><ESC><ESC><ESC>x', name='')
 if status or saved != sample_text or beside() is not None or b'Name taken' not in raw or b'Unsaved' not in raw:
-    fail('F1 replaced an existing file or lost the unnamed buffer')
-status, saved, _, raw, err = run('draft<F1>work.lua<ENTER><F1>new.lua<ENTER>!<F1><F2>', name='')
+    fail('F2 replaced an existing file or lost the unnamed buffer')
+status, saved, _, raw, err = run('draft<F2>work.lua<ENTER><F2>new.lua<ENTER>!<F2><ESC><ESC>', name='')
 new = os.path.join(work, 'run', 'new.lua')
 if status or saved != sample_text or not os.path.isfile(new) or open(new, 'rb').read() != b'draft!\n':
-    fail('F1 did not retry under a free name and then update that file')
-print('F1 protects existing names and allows retry')
+    fail('F2 did not retry under a free name and then update that file')
+print('F2 protects existing names and allows retry')
 
 # 2. a file too big for the heap is refused, and is left alone
-status, saved, _, _, err = run('<F2>', KILO_HEAP=2000)
+status, saved, _, _, err = run('<ESC>', KILO_HEAP=2000)
 if status != 2 or 'not enough memory' not in err or saved != sample_text:
     fail('a file that does not fit: exit %d, %s' % (status, err.strip()))
 
-status, _, _, _, err = run('<F2>')
+status, _, _, _, err = run('<ESC>')
 loaded = peak(err)
 
 # 3. typing until the heap is spent loses nothing, says so, and can still be saved
-status, saved, _, raw, err = run('<DOWN*5>' + '~' * 3000 + '<F1><F2>', KILO_HEAP=loaded + 600)
+status, saved, _, raw, err = run('<DOWN*5>' + '~' * 3000 + '<F2><ESC><ESC>', KILO_HEAP=loaded + 600)
 typed = (saved or b'').count(b'~')
 if status != 0 or saved is None or saved.replace(b'~', b'') != sample_text or not 0 < typed < 3000 or b'Out of memory' not in raw:
     fail('typing until memory runs out: exit %d, %d typed\n%s' % (status, typed, err[:2000]))
 
 # 4. a cut that cannot be copied removes nothing
-status, saved, _, raw, err = run('<F4><DOWN*60><C-x><F1><F2>', KILO_HEAP=loaded + 300)
+status, saved, _, raw, err = run('<F4><DOWN*60><C-x><F2><ESC><ESC>', KILO_HEAP=loaded + 300)
 if status != 0 or saved != sample_text or b'Out of memory' not in raw:
     fail('a cut with no room for the copy: exit %d\n%s' % (status, err[:2000]))
 
 # 5. pasting until the heap is spent stops there
-status, saved, _, raw, err = run('<F4><DOWN*10><C-c>' + '<C-v>' * 200 + '<F1><F2>', KILO_HEAP=loaded + 6000)
+status, saved, _, raw, err = run('<F4><DOWN*10><C-c>' + '<C-v>' * 200 + '<F2><ESC><ESC>', KILO_HEAP=loaded + 6000)
 if status != 0 or saved is None or len(saved) <= len(sample_text) or b'Out of memory' not in raw:
     fail('pasting until memory runs out: exit %d\n%s' % (status, err[:2000]))
 
 # 6. a save that the card has no room for leaves the old file as it was, and the text held as unsaved
-status, saved, screen, raw, err = run('x<F1><F2>', KILO_DISK=500)
+status, saved, screen, raw, err = run('x<F2><ESC><ESC>', KILO_DISK=500)
 if status != 0 or b'Card is full' not in raw or b'Unsaved' not in raw or saved != sample_text or beside() is not None:
     fail('a full card: exit %d\n%s' % (status, err[:2000]))
 
 # 7. a save leaves nothing beside the file, and one that cannot be renamed says where the text is
-status, saved, _, _, err = run('x<F1><F2>')
+status, saved, _, _, err = run('x<F2><ESC><ESC>')
 if status != 0 or saved != b'x' + sample_text or beside() is not None:
     fail('a save: exit %d\n%s' % (status, err[:2000]))
-status, saved, _, raw, err = run('x<F1><F2>', KILO_NORENAME=1)
+status, saved, _, raw, err = run('x<F2><ESC><ESC>', KILO_NORENAME=1)
 if status != 0 or b"Can't rename" not in raw or beside() != b'x' + sample_text:
     fail('a save that cannot be renamed: exit %d\n%s' % (status, err[:2000]))
 print('memory and card limits: checked')
@@ -233,8 +253,8 @@ def random_keys(rng, n):
         elif r < 0.985:
             out.append('<C-l>')
         else:
-            out.append('<F1>')
-    return ''.join(out) + '<ESC><F1><F2*4>'
+            out.append('<F2>')
+    return ''.join(out) + '<ESC><F2><ESC><ESC>x'
 
 runs = int(os.environ.get('RANDOM_RUNS', 300))
 seed0 = int(os.environ.get('SEED', 1))

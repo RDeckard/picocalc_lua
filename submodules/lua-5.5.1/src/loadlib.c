@@ -25,6 +25,9 @@
 #include "llimits.h"
 
 #include "ff.h"
+#ifdef PC_STORAGE
+#include "volume.h"
+#endif
 
 /*
 ** LUA_CSUBSEP is the character that replaces dots in submodule names

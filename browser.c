@@ -4,8 +4,14 @@
 
 #include "browser.h"
 #include "drivers/fs.h"
+#ifndef PC_STORAGE
+#define PC_RAW_FS
+#endif
+#include "volume.h"
 #include "diskio.h"
+#include "session.h"
 #include "drivers/keyboard.h"
+#include "drivers/standby_io.h"
 #include "drivers/term.h"
 
 typedef struct {
@@ -21,6 +27,8 @@ typedef struct {
     char *items[128];          // '/' prefix for a folder, space for a file
     int first, count, pos;
     bool more;
+    const char *offline;
+    WORD mount;  // A stale SD listing must never authorize writes on a new card.
 } List;
 
 typedef struct {
@@ -41,11 +49,25 @@ static const char *load(List *list, const Location *loc, int target) {
     FILINFO info;
     list->first = list->count = list->pos = 0;
     list->more = false;
+    bool internal = pc_internal(loc->dir);
+    list->offline = NULL;
+    if (internal && !session_available()) {
+        list->offline = "A: unavailable";
+        return NULL;
+    }
     FRESULT result = f_opendir(&dir, loc->dir);
-    if (result != FR_OK) return fs_error_strings[result];
+    if (result != FR_OK) {
+        if (!internal && (disk_status(0) & STA_NOINIT || result == FR_NOT_READY)) {
+            list->offline = "B: SD unavailable";
+            return NULL;
+        }
+        list->offline = "Cannot open folder";
+        return fs_error_strings[result];
+    }
+    list->mount = fs_mount_id();
 
     int used = 0;
-    if (strcmp(loc->dir, "/")) {
+    if (strcmp(loc->dir + (loc->dir[1]==':' ? 2:0), "/")) {
         list->items[list->count++] = "/..";
     }
     bool by_name = loc->selected[0] != 0;
@@ -81,6 +103,7 @@ static const char *load(List *list, const Location *loc, int target) {
     f_closedir(&dir);
     if (result != FR_OK) {
         list->count = 0;
+        list->offline = "Cannot read folder";
         return fs_error_strings[result];
     }
     if (found) {
@@ -147,7 +170,11 @@ static void draw_panel(const Browser *b, const List *list, int side, int old, bo
         const char *style = active ? CYAN SELECT : CYAN;
         char title[] = {side ? 'R' : 'L', list->more ? '>' : list->first ? '<' : ' ', 0};
         field(x, 0, 2, style, title);
-        field(x + 2, 0, width - 2, style, tail(b->side[side].dir, width - 2));
+        const char *dir = b->side[side].dir;
+        bool internal = pc_internal(dir);
+        field(x + 2, 0, 2, style, internal ? "A:" : "B:");
+        if (internal) dir += 2;
+        field(x + 4, 0, width - 4, style, tail(dir, width - 4));
     }
     for (int i = top; i < top + b->rows; ++i) {
         bool selected = i == list->pos;
@@ -155,7 +182,8 @@ static void draw_panel(const Browser *b, const List *list, int side, int old, bo
         int y = i - top + 1;
         if (i >= list->count) {
             if (i && cleared) break;
-            field(x, y, width, "", !i ? "(empty)" : "");
+            if (!i && list->offline) field(x, y, width, GOLD, list->offline);
+            else field(x, y, width, "", !i ? "(empty)" : "");
             continue;
         }
         const char *item = list->items[i];
@@ -172,49 +200,83 @@ static void draw(const Browser *b, const List *lists) {
             field((b->width - 1) / 2, y, 1, "\033[94m", "|");
     draw_panel(b, &lists[0], 0, -1, true);
     draw_panel(b, &lists[1], 1, -1, true);
-    field(0, b->rows + 2, b->width, SELECT, b->width >= 38 ?
-          "F1 Help F2 Copy F3 List F4 Edit F5 Run" : "F1Help F2Cpy F3List F4Edit F5Run");
-    field(0, b->rows + 3, b->width, CYAN, b->width >= 45 ?
-          "N New   R/F6 Rename   K/F7 Mkdir   Del Delete" :
-          "N New  R Rename  K Mkdir  Del");
+    const char *actions = b->width >= 38 ? "F1 Help F2 Copy F3 List F4 Edit F5 Run" :
+                          b->width >= 32 ? "F1Help F2Cpy F3List F4Edit F5Run" :
+                          b->width >= 16 ? "F1 Help  F2 Copy" : "F1 Help";
+    const char *files = b->width >= 48 ? "N New  R/F6 Rename  K/F7 Mkdir  Del  A Int  B SD" :
+                        b->width >= 37 ? "N New  R Ren  K Mkdir  Del  A/B Drive" :
+                        b->width >= 27 ? "N New R Ren K Mkdir A/B Del" :
+                        "A Int  B SD";
+    field(0, b->rows + 2, b->width, SELECT, actions);
+    field(0, b->rows + 3, b->width, CYAN, files);
 }
 
 static void status(const Browser *b, const char *style, const char *text) {
     field(0, b->rows + 1, b->width, style, text);
 }
 
-static void help(const Browser *b) {
-    static const char *const keys[] = {
-        "F1 H ?      Help",
-        "F2 Y        Copy to other pane",
-        "Enter       Open folder / edit script",
-        "F3 L        List file (read only)",
-        "F4 E        Edit script or text",
-        "F5          Run saved script",
-        "N           New file and edit",
-        "R  F6       Rename file",
-        "K  F7       Mkdir",
-        "Del         Delete file / empty folder",
-        "Y / N       Confirm / cancel",
-        "",
-        "Up / Down   Move selection",
-        "PgUp PgDn   Move one page",
-        "Home End    First / last",
-        "Tab or Left/Right   Switch panes",
-        "Backspace   Parent folder",
-        "Space       More of the file name",
-        "Esc         Cancel / exit FM",
-        NULL
-    };
-    for (int first = 0; keys[first]; ) {
-        term_clear();
-        field(0, 0, b->width, CYAN, "FM - SD card");
-        for (int row = 1; row <= b->rows + 2 && keys[first]; row++)
-            field(0, row, b->width, "", keys[first++]);
-        field(0, b->rows + 3, b->width, GOLD, keys[first] ?
-              "Any key: more   Esc: back" : "Press any key to return to FM");
-        if (keyboard_getchar() == KEY_ESC) break;
+// A brief message must expire while the keyboard is idle. No filesystem
+// access or interrupt work here. The pane stays allocated during this wait.
+static struct {
+    const Browser *browser;
+    const char *name;
+    uint32_t since;
+} notice;
+static void expire_notice(void) {
+    if (notice.browser && standby_ms() - notice.since >= 1500u) {
+        status(notice.browser, "", notice.name);
+        notice.browser = NULL;
     }
+}
+
+static const char copy_cancel[] = "Copy cancelled";
+static const char delete_cancel[] = "Delete cancelled";
+static const char name_cancel[] = "Cancelled";
+static const char backup_left[] = "Copied. Backup left in ~FM*.BAK";
+static const char restore_failed[] = "Copy failed. Check ~FM*.BAK and ~FM*.TMP";
+static const char cleanup_failed[] = "Copy failed. Check ~FM*.TMP";
+
+static bool recovery_advice(const char *message) {
+    // Includes fs_copy_file's warning when a partial file could not be removed.
+    return message == backup_left || message == restore_failed || message == cleanup_failed ||
+           (message && !strcmp(message, "Copy failed. Check partial file"));
+}
+
+// Esc closes a visible notice without leaving FM. A cancellation already
+// requested by the user needs no second acknowledgment.
+static int next_key(const Browser *b, const char *name, const char *message) {
+    if (!message) {
+        status(b, "", name);
+        return keyboard_getchar();
+    }
+    if (recovery_advice(message)) {
+        term_clear();
+        for (int row = 0; *message; row++) {
+            int n = (int)strlen(message);
+            if (n > b->width) n = b->width;
+            char line[sizeof restore_failed];
+            if (n >= (int)sizeof line) n = sizeof line - 1;
+            memcpy(line, message, n);
+            line[n] = 0;
+            field(0, row, n, GOLD, line);
+            message += n;
+        }
+        field(0, b->rows + 3, b->width, SELECT, "Esc Back");
+        while (keyboard_getchar() != KEY_ESC) {}
+        return 0;
+    }
+    status(b, GOLD, message);
+    notice.browser = b;
+    notice.name = name;
+    notice.since = standby_ms();
+    keyboard_set_wait_hook(expire_notice);
+    int key = keyboard_getchar();
+    keyboard_set_wait_hook(NULL);
+    bool visible = notice.browser != NULL;
+    notice.browser = NULL;
+    if (key == KEY_ESC && visible && message != copy_cancel &&
+        message != delete_cancel && message != name_cancel) return 0;
+    return key;
 }
 
 // Read only a screen at a time. Display control bytes as text, never ANSI.
@@ -293,13 +355,14 @@ void fm_remember(const char *path) {
         recent[0] = 0;
         return;
     }
-    const char *prefix = path[0] == '/' ? "" : "/";
+    const char *prefix = (path[0] == '/' || path[1]==':') ? "" : "/";
     if (!join(recent, prefix, path)) recent[0] = 0;
     recent_mount = fs_mount_id();
 }
 
 // disk_status reads the SD driver's hotplug flag without doing any SPI I/O.
 static bool card_changed(void) {
+    if (pc_internal(recent)) return false;
     if (recent_mount == fs_mount_id() && !(disk_status(0) & STA_NOINIT)) return false;
     recent[0] = 0;
     return true;
@@ -308,11 +371,13 @@ static bool card_changed(void) {
 static unsigned disabled_shortcuts(bool (*script)(const char *)) {
     FILINFO info;
     if (*recent && !card_changed() && f_stat(recent, &info) == FR_OK &&
-        !(info.fattrib & AM_DIR) && recent_mount == fs_mount_id())
+        !(info.fattrib & AM_DIR) && (pc_internal(recent) || recent_mount == fs_mount_id()))
         return script(recent) ? 0 : PROMPT_RUN;
     recent[0] = 0;
     return PROMPT_LIST | PROMPT_RUN;
 }
+
+#include "fm_help.inc"
 
 void fm_prepare_prompt(bool (*script)(const char *)) {
     unsigned disabled = disabled_shortcuts(script);
@@ -429,7 +494,10 @@ static const char *copy_to(const Browser *b, const char *src, const char *dir, c
     // A short FAT alias may refer to a different long file name.
     if (strcasecmp(info.fname, name)) return "Name conflicts with a FAT alias";
     if (!join(dest, dir, info.fname)) return "Path too long";
-    if (!confirm(b, "Overwrite ", dest)) return "Copy cancelled";
+    WORD before = fs_mount_id();
+    if (!confirm(b, "Overwrite ", dest)) return copy_cancel;
+    if ((!pc_internal(src) || !pc_internal(dest)) &&
+        ((disk_status(0) & STA_NOINIT) || before != fs_mount_id())) return "SD changed. Check both panes";
 
     char temp[FF_MAX_LFN + 1], old[FF_MAX_LFN + 1];
     const char *error = spare_name(dir, "TMP", temp);
@@ -442,18 +510,25 @@ static const char *copy_to(const Browser *b, const char *src, const char *dir, c
     if (result == FR_OK) {
         result = f_rename(temp, dest);
         if (result == FR_OK)
-            return f_unlink(old) == FR_OK ? NULL : "Copied. Backup left in ~FM*.BAK";
+            return f_unlink(old) == FR_OK ? NULL : backup_left;
         if (f_rename(old, dest) != FR_OK)
-            return "Copy failed. Check ~FM*.BAK and ~FM*.TMP";
+            return restore_failed;
     }
-    if (f_unlink(temp) != FR_OK) return "Copy failed. Check ~FM*.TMP";
+    if (f_unlink(temp) != FR_OK) return cleanup_failed;
     return fs_error_strings[result];
+}
+
+static bool changed(const Location *loc, const List *list) {
+    return !list->offline && !pc_internal(loc->dir) &&
+           ((disk_status(0) & STA_NOINIT) || list->mount != fs_mount_id());
 }
 
 static const char *modify(Browser *b, List *lists, int key, char *path) {
     Location *here = &b->side[b->active], *there = &b->side[1 - b->active];
     const char *item = current(&lists[b->active]);
     bool copy = key == KEY_F2, rename = key == KEY_F6, del = key == KEY_DELETE;
+    if (lists[b->active].offline) return lists[b->active].offline;
+    if (copy && lists[1 - b->active].offline) return lists[1 - b->active].offline;
     char src[FF_MAX_LFN + 1], name[FF_LFN_BUF + 1];
     const char *message;
     if (copy || rename || del) {
@@ -466,6 +541,8 @@ static const char *modify(Browser *b, List *lists, int key, char *path) {
         // Both absolute paths are built only from the names returned by readdir.
         if (!strcasecmp(here->dir, there->dir)) return "Same folder";
         const char *error = copy_to(b, src, there->dir, item + 1);
+        // Throw away key presses that arrived while copying.
+        if (error != copy_cancel) keyboard_flush();
         if (error) return error;
         message = "Copied";
     } else if (del) {
@@ -474,7 +551,8 @@ static const char *modify(Browser *b, List *lists, int key, char *path) {
             if (!strncasecmp(src, there->dir, n) && there->dir[n] == '/')
                 return "Folder open in other pane";
         }
-        if (!confirm(b, "Delete ", src)) return "Delete cancelled";
+        if (!confirm(b, "Delete ", src)) return delete_cancel;
+        if (changed(here, &lists[b->active])) return "SD changed. Check selection";
         // FatFs refuses non-empty directories. No recursive deletion.
         FRESULT result = f_unlink(src);
         if (*item == '/' && result == FR_DENIED) return "Folder not empty or protected";
@@ -484,7 +562,8 @@ static const char *modify(Browser *b, List *lists, int key, char *path) {
     } else {
         bool create = key == 'n';
         const char *prompt = create ? "New file: " : rename ? "Rename: " : "Mkdir: ";
-        if (!input_name(b, prompt, name)) return "Cancelled";
+        if (!input_name(b, prompt, name)) return name_cancel;
+        if (changed(here, &lists[b->active])) return "SD changed. Check selection";
         int n = strlen(name);
         if (!n || name[0] == ' ' || name[n - 1] == ' ' || name[n - 1] == '.' ||
             strpbrk(name, "\\/:*?\"<>|")) return "Invalid name";
@@ -543,7 +622,7 @@ static int shortcut(int key) {
 static const char *reload(Browser *b, List *lists, const char *message) {
     for (int i = 0; i < 2; ++i) {
         const char *error = load(&lists[i], &b->side[i], 0);
-        if (error) message = error;
+        if (error && !message) message = error;
     }
     draw(b, lists);
     return message;
@@ -558,11 +637,11 @@ static Action pick(Browser *b, List *lists, char *path, const char *message) {
         List *list = &lists[side];
         const char *item = current(list);
         const char *name = *item ? item + 1 : "";
-        if (message) status(b, GOLD, message);
-        else status(b, "", name + offset);
+        int key = shortcut(next_key(b, name + offset, message));
+        if (recovery_advice(message))
+            draw(b, lists);
         message = NULL;
-
-        int key = shortcut(keyboard_getchar());
+        if (!key) continue;
         if (key == KEY_ESC) return EXIT_FM;
         if (key == KEY_SPACE) {
             offset += b->width - 1;
@@ -570,9 +649,24 @@ static Action pick(Browser *b, List *lists, char *path, const char *message) {
             continue;
         }
         offset = 0;
-        if (key == KEY_F1) {
-            help(b);
+        if (key == 'a' || key == 'A' || key == 'b' || key == 'B' || key == 'v' || key == 'V') {
+            bool internal = key == 'a' || key == 'A' ||
+                            ((key == 'v' || key == 'V') && !pc_internal(loc->dir));
+            remember(&b->side[1-side], &lists[1-side]);
+            strcpy(loc->dir, internal ? "A:/" : "/");
+            loc->selected[0] = 0;
+            message = reload(b, lists, NULL);
+        } else if (key == KEY_F1) {
+            show_help(FILES, disabled_shortcuts(b->script));
             draw(b, lists);
+        } else if (changed(loc, list) ||
+                   (key == KEY_F2 && changed(&b->side[1-side], &lists[1-side]))) {
+            // An SD swap must not reuse a selection on another card.
+            for (int i = 0; i < 2; ++i) {
+                if (pc_internal(b->side[i].dir)) remember(&b->side[i], &lists[i]);
+                else b->side[i] = (Location){.dir = "/"};
+            }
+            message = reload(b, lists, "SD changed. Check selection");
         } else if (key == KEY_TAB || key == KEY_LEFT || key == KEY_RIGHT) {
             b->active = key == KEY_TAB ? 1 - side : key == KEY_RIGHT;
             if (side != b->active) {
@@ -585,7 +679,7 @@ static Action pick(Browser *b, List *lists, char *path, const char *message) {
             message = modify(b, lists, key, path);
             if (key == 'n' && !message) return EDIT_FILE;
             message = reload(b, lists, message);
-        } else if ((key == KEY_BACKSPACE && strcmp(loc->dir, "/")) ||
+        } else if ((key == KEY_BACKSPACE && strcmp(loc->dir + (loc->dir[1]==':' ? 2:0), "/")) ||
                    (key == KEY_ENTER && *item == '/')) {
             message = change_folder(loc, list, key == KEY_BACKSPACE ? ".." : name);
             draw_panel(b, list, side, -1, false);
@@ -619,7 +713,8 @@ static Action pick(Browser *b, List *lists, char *path, const char *message) {
 
 void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char *),
                 void (*run)(const char *)) {
-    Browser b = {.side = {{.dir = "/"}, {.dir = "/"}}, .script = is_script};
+    Browser b = {.side = {{.dir = "A:/"}, {.dir = "/"}}, .script = is_script};
+    if (!session_available()) b.active = 1;
     const char *message = NULL;
     for (;;) {
         b.width = term_get_width();
@@ -653,29 +748,6 @@ void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char 
     }
 }
 
-static void prompt_help(int width, int height, unsigned disabled) {
-    static const char *const actions[] = {
-        "Help", "FM - SD card", "List last file", "Edit last file / new", "Run saved script"
-    };
-    term_clear();
-    field(0, 0, width, CYAN, "Prompt keys - empty line");
-    for (int i = 0; i < 5; ++i) {
-        char key[] = {'F', '1' + i, 0};
-        bool dim = disabled & (1u << (i + 1));
-        field(0, 2 + i, 3, dim ? "\033[90m" : GOLD, key);
-        field(3, 2 + i, width - 3, dim ? "\033[90m" : "", actions[i]);
-    }
-    field(0, 8, width, CYAN, "Last file on SD");
-    field(0, 9, width, "", *recent ? tail(recent, width) : "(none)");
-    if (height >= 14) {
-        field(0, 11, width, "", "Grey keys are unavailable.");
-        field(0, 12, width, "", "Type fkeys to see these shortcuts.");
-    }
-    field(0, height - 1, width, GOLD, "Press any key to return");
-    keyboard_wait_ex(true, true);
-    term_clear();
-}
-
 void fm_prompt(int key, bool (*script)(const char *), const char *(*edit)(const char *),
                void (*run)(const char *)) {
     int width = term_get_width(), height = term_get_height();
@@ -686,7 +758,7 @@ void fm_prompt(int key, bool (*script)(const char *), const char *(*edit)(const 
     unsigned disabled = disabled_shortcuts(script);
     if (key < 1 || key > 5 || (disabled & (1u << key))) return;
     if (key == 1) {
-        prompt_help(width, height, disabled);
+        fm_line_help(disabled);
     } else if (key == 2) {
         sd_browser(script, edit, run);
     } else if (key == 3) {

@@ -1,5 +1,9 @@
-// Exercise the actual browser and FatFs on a small in-memory FAT16 volume.
+// Exercise the browser on the real LittleFS and FatFs volumes in memory.
 #include <assert.h>
+#include <stdbool.h>
+#include "internal.h"
+#include "volume.h"
+bool session_available(void) { return internal_ready(); }
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,9 +19,22 @@ WORD fs_mount_id(void) { return fs.id; }
 static bool fail_write;
 static unsigned char disk[8192][512];
 char *fs_error_strings[20] = {[FR_DISK_ERR] = "I/O error", [FR_NO_PATH] = "No path"};
-DSTATUS disk_initialize(BYTE drive) { return drive; }
 static bool removed;
+DSTATUS disk_initialize(BYTE drive) { return removed ? STA_NOINIT : drive; }
 DSTATUS disk_status(BYTE drive) { return removed ? STA_NOINIT : drive; }
+// Only fail rollback steps. The reads, writes and all other renames
+// still use the real volume dispatch and filesystems.
+static bool fail_cleanup, fail_rollback;
+FRESULT __real_pc_unlink(const char *path);
+FRESULT __wrap_pc_unlink(const char *path) {
+    if (fail_cleanup && strstr(path, ".BAK")) return FR_DISK_ERR;
+    return __real_pc_unlink(path);
+}
+FRESULT __real_pc_rename(const char *from, const char *to);
+FRESULT __wrap_pc_rename(const char *from, const char *to) {
+    if (fail_rollback && (strstr(from, ".TMP") || strstr(from, ".BAK"))) return FR_DISK_ERR;
+    return __real_pc_rename(from, to);
+}
 static unsigned disabled;
 static bool (*card_changed)(void);
 void term_prompt_keys(unsigned mask, bool (*changed)(void)) {
@@ -76,13 +93,29 @@ static void check_file(const char *path) {
 
 static int x, y, width = 53, height = 40;
 static bool holding_y;
+static uint32_t clock_now;
+static keyboard_callback_t wait_hook;
+uint32_t standby_ms(void) { return clock_now; }
+void keyboard_set_wait_hook(keyboard_callback_t fn) {
+    assert(!fn || !wait_hook);
+    wait_hook = fn;
+}
+
 static unsigned flushes;
 static char screen[40][54];
+static bool grey[40];
 int term_get_width(void) { return width; }
 int term_get_height(void) { return height; }
-void term_clear(void) { memset(screen, 0, sizeof screen); }
+void term_clear(void) {
+    for (int i = 0; i < height; ++i) {
+        memset(screen[i], ' ', width);
+        screen[i][width] = 0;
+        grey[i] = false;
+    }
+}
 void term_set_pos(int col, int row) { x = col; y = row; }
 void stdio_picocalc_out_chars(const char *s, int n) {
+    if (n == 5 && !memcmp(s, "\033[90m", 5)) grey[y] = true;
     if (!n || *s == 27) return;
     assert(y >= 0 && y < height && x >= 0 && x + n <= width);
     memcpy(screen[y] + x, s, n);
@@ -95,19 +128,29 @@ void keyboard_flush(void) { ++flushes; }
 unsigned char keyboard_getstate(unsigned char code) { return code == 'y' && holding_y; }
 input_event_t keyboard_wait_ex(bool nomod, bool pressed) {
     assert(nomod && next->key);
+    // Negative pseudo-keys advance an idle interval or change the SD
+    // without injecting a physical keypress.
+    while (next->key <= -1000) {
+        int command = next++->key;
+        if (command <= -3000) {
+            unsigned mask = -3000 - command;
+            assert(grey[6] == !!(mask & PROMPT_LIST));
+            assert(grey[8] == !!(mask & PROMPT_RUN));
+        } else if (command == -2000) removed = true;
+        else if (command == -2001) removed = false;
+        else {
+            assert(wait_hook);
+            clock_now += -1000 - command;
+            wait_hook();
+        }
+    }
+    assert(next->key);
+
     if (!pressed) assert(flushes);
-    if (screen[0][0] == 'L' && width >= 48) {
+    if (screen[0][0] == 'L' && width == 53) {
         assert(screen[0][26] == '|' && screen[0][27] == 'R');
         assert(strstr(screen[height - 2], "F1 Help F2 Copy F3 List F4 Edit F5 Run"));
         assert(strstr(screen[height - 1], "K/F7 Mkdir") && strstr(screen[height - 1], "Del"));
-    }
-    if (strstr(screen[0], "Prompt keys")) {
-        assert(strstr(screen[2], "F1 Help"));
-        assert(strstr(screen[3], "F2 FM - SD card"));
-        assert(strstr(screen[4], "F3 List last file"));
-        assert(strstr(screen[5], "F4 Edit last file / new"));
-        assert(strstr(screen[6], "F5 Run saved script"));
-        assert(strstr(screen[11], "Grey keys are unavailable."));
     }
     if (next->before) {
         const char *want = next->before;
@@ -147,16 +190,25 @@ static void play(const Step *steps, const char *file) {
     next = steps;
     expected = file;
     sd_browser(script, edit, run);
-    assert(!expected && !next->key);
+    assert(!expected && !next->key && !wait_hook);
 }
-#define PLAY(file, ...) play((Step[]){__VA_ARGS__, {0, NULL}}, file)
+#define START(file, ...) play((Step[]){__VA_ARGS__, {0, NULL}}, file)
+// Existing same-card tests deliberately select B: in both panes.
+#define PLAY(file, ...) START(file, TYPE('b'), __VA_ARGS__)
+#define WAIT(ms) {-(1000 + (ms)), NULL}
+#define GREY(mask) {-(3000 + (mask)), NULL}
+#define REMOVE {-2000, NULL}
+#define INSERT {-2001, NULL}
 #define KEY(k) {KEY_##k, NULL}
 #define TYPE(k) {k, NULL}
 
 int main(void) {
     for (size_t i = 0; i < sizeof data; ++i) data[i] = i % 251;
     format();
-    PLAY(NULL, KEY(UP), KEY(TAB), KEY(F2), {KEY_ESC, "Select a file"});
+    // Boot with no internal drive. No implicit B: destination in the left pane.
+    START(NULL, {KEY_LEFT, "@0 L A:/"}, {KEY_ESC, "@1 A: unavailable"});
+    assert(internal_begin());
+    PLAY(NULL, KEY(UP), KEY(TAB), KEY(F2), {KEY_ESC, "Select a file"}, KEY(ESC));
     assert(f_mkdir("out") == FR_OK);
     assert(f_mkdir("src") == FR_OK);
     create("src/demo.run", sizeof data);
@@ -180,7 +232,7 @@ int main(void) {
     width = 53;
     PLAY(NULL, KEY(ENTER), KEY(DOWN), KEY(F6), TYPE('/'), TYPE('x'), KEY(ENTER),
          {KEY_F6, "Invalid name"}, TYPE('x'), KEY(ESC), {KEY_F6, "Cancelled"},
-         TYPE('a'), TYPE('b'), KEY(BACKSPACE), KEY(ENTER), {KEY_ESC, "Renamed"});
+         TYPE('a'), TYPE('b'), KEY(BACKSPACE), KEY(ENTER), {KEY_ESC, "Renamed"}, KEY(ESC));
     check_file("out/a");
     assert(f_stat("out/demo.run", NULL) == FR_NO_FILE);
     PLAY(NULL, KEY(F7), TYPE('.'), TYPE('.'), KEY(ENTER), {KEY_F7, "Invalid name"},
@@ -205,7 +257,7 @@ int main(void) {
     memset(long_name, 'a', 251);
     strcpy(long_name + 251, ".txt");
     create(long_name, 0);
-    PLAY(NULL, KEY(SPACE), KEY(SPACE), KEY(SPACE), KEY(SPACE), {KEY_F4, ".txt"}, {KEY_ESC, "Path too long"});
+    PLAY(NULL, KEY(SPACE), KEY(SPACE), KEY(SPACE), KEY(SPACE), {KEY_F4, ".txt"}, {KEY_ESC, "Path too long"}, KEY(ESC));
 
     // Help and the read-only viewer must leave the cursor in place.
     format();
@@ -216,15 +268,15 @@ int main(void) {
     create("demo.run", sizeof data);
     create("read.txt", 0);
     height = 25;
-    PLAY("!/demo.run", KEY(F1), {'x', "@0 FM - SD card"}, KEY(F3),
+    PLAY("!/demo.run", KEY(F1), {KEY_ESC, "@2 File Manager"}, KEY(F3),
          {' ', "@1 first"}, {KEY_ESC, "@1 aaaaa"}, {KEY_F5, "demo.run"}, {KEY_SPACE, "@24 Press any key to return to FM"}, {KEY_ESC, "demo.run"});
     PLAY(NULL, KEY(END), KEY(F5), {'l', "Select a script"}, {KEY_ESC, "@1 (empty file)"},
-         {'?', "read.txt"}, {KEY_ESC, "@9 K  F7"}, {KEY_ESC, "read.txt"});
+         {'?', "read.txt"}, {KEY_ESC, "@2 File Manager"}, {KEY_ESC, "read.txt"});
     PLAY("/demo.run", TYPE('E'), KEY(ESC));
     check_file("demo.run");
     width = 32;
     height = 12;
-    PLAY(NULL, TYPE('h'), {KEY_SPACE, "@11 Any key: more"}, {KEY_ESC, "@0 FM - SD card"},
+    PLAY(NULL, TYPE('h'), {KEY_DOWN, "@11 < > Topic"}, {KEY_ESC, "@0 Files"},
          KEY(F3), {KEY_ESC, "@2 second?[2J"}, {KEY_ESC, "demo.run"});
     width = 53;
     height = 40;
@@ -245,14 +297,14 @@ int main(void) {
     PLAY(NULL, KEY(END), KEY(DELETE), KEY(DELETE), {'Y', "Delete /b.txt? [Y/N]"},
          {'K', "Deleted"}, TYPE('d'), KEY(ENTER), {KEY_ENTER, "Folder created"},
          {KEY_DELETE, ".."}, {KEY_TAB, "Select a file or empty folder"}, KEY(HOME),
-         KEY(DELETE), {KEY_ESC, "Folder open in other pane"});
+         KEY(DELETE), {KEY_ESC, "Folder open in other pane"}, KEY(ESC));
     assert(f_stat("b.txt", NULL) == FR_NO_FILE && f_stat("d", NULL) == FR_OK);
     create("d/child", sizeof data);
     PLAY(NULL, KEY(F3), {KEY_DELETE, "Select a file to list"}, {'y', "Delete /d? [Y/N]"},
-         {KEY_ESC, "Folder not empty"});
+         {KEY_ESC, "Folder not empty"}, KEY(ESC));
     check_file("d/child");
     PLAY(NULL, KEY(ENTER), KEY(DOWN), KEY(DELETE), TYPE('y'), KEY(BACKSPACE), KEY(DELETE),
-         {'Y', "Delete /d? [Y/N]"}, {KEY_ESC, "Deleted"});
+         {'Y', "Delete /d? [Y/N]"}, {KEY_ESC, "Deleted"}, KEY(ESC));
     assert(f_stat("d", NULL) == FR_NO_FILE);
     check_file("a.txt");
 
@@ -270,7 +322,7 @@ int main(void) {
     FILINFO st;
     assert(f_stat("out/demo.run", &st) == FR_OK && st.fsize == 0);
     PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {'Y', "Overwrite /out/DEMO.RUN?"},
-         {KEY_ESC, "Copied"});
+         {KEY_ESC, "Copied"}, KEY(ESC));
     check_file("demo.run");
     check_file("out/demo.run");
     check_file("out/~FM00.BAK");
@@ -288,7 +340,7 @@ int main(void) {
     assert(f_mkdir("out") == FR_OK);
     create("out/demo.run", 0);
     fail_write = true;
-    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), TYPE('y'), {KEY_ESC, "I/O error"});
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), TYPE('y'), {KEY_ESC, "I/O error"}, KEY(ESC));
     assert(!fail_write);
     check_file("demo.run");
     assert(f_stat("out/demo.run", &st) == FR_OK && st.fsize == 0);
@@ -299,12 +351,12 @@ int main(void) {
     create("demo.run", sizeof data);
     assert(f_mkdir("out") == FR_OK);
     fail_write = true;
-    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {KEY_ESC, "I/O error"});
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {KEY_ESC, "I/O error"}, KEY(ESC));
     assert(!fail_write);
     check_file("demo.run");
     assert(f_stat("out/demo.run", NULL) == FR_NO_FILE);
     assert(f_mkdir("out/demo.run") == FR_OK);
-    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {KEY_ESC, "Cannot overwrite a folder"});
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {KEY_ESC, "Cannot overwrite a folder"}, KEY(ESC));
     check_file("demo.run");
 
     // Leave room for only the first of three clusters. The partial copy
@@ -319,11 +371,11 @@ int main(void) {
     assert(f_open(&filler, "fill", FA_CREATE_NEW | FA_WRITE) == FR_OK);
     assert(f_expand(&filler, (clusters - 1) * 512, 1) == FR_OK);
     assert(f_close(&filler) == FR_OK);
-    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {KEY_ESC, "card is full"});
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), {KEY_ESC, "card is full"}, KEY(ESC));
     check_file("demo.run");
     assert(f_stat("out/demo.run", NULL) == FR_NO_FILE);
     create("out/demo.run", 0);
-    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), TYPE('y'), {KEY_ESC, "card is full"});
+    PLAY(NULL, KEY(ENTER), KEY(TAB), KEY(DOWN), KEY(F2), TYPE('y'), {KEY_ESC, "card is full"}, KEY(ESC));
     check_file("demo.run");
     assert(f_stat("out/demo.run", &st) == FR_OK && st.fsize == 0);
     assert(f_stat("out/~FM00.TMP", NULL) == FR_NO_FILE);
@@ -343,10 +395,12 @@ int main(void) {
     fm_remember("demo.run");
     fm_prepare_prompt(script);
     assert(!disabled && card_changed && !card_changed());
-    next = (Step[]){{KEY_SPACE, "@0 Prompt keys"}, {0, NULL}};
+    next = (Step[]){{KEY_RIGHT, "@12 /demo.run"}, {KEY_RIGHT, "@2 File Manager"},
+                    {KEY_LEFT, "@2 Editor"}, {KEY_LEFT, "@2 File Manager"},
+                    {KEY_ESC, "@2 Prompt"}, {0, NULL}};
     fm_prompt(1, script, edit, run);
     assert(!next->key);
-    next = (Step[]){{KEY_ESC, "demo.run"}, {0, NULL}};
+    next = (Step[]){{KEY_RIGHT, "@0 R B:/"}, {KEY_ESC, "demo.run"}, {0, NULL}};
     fm_prompt(2, script, edit, run);
     assert(!next->key);
     next = (Step[]){{KEY_ESC, "@0 /demo.run"}, {0, NULL}};
@@ -358,7 +412,7 @@ int main(void) {
     expected = "!/demo.run";
     fm_prompt(5, script, edit, run);
     assert(!expected);
-    PLAY(NULL, TYPE('r'), TYPE('x'), KEY(ENTER), {KEY_ESC, "Renamed"});
+    PLAY(NULL, TYPE('r'), TYPE('x'), KEY(ENTER), {KEY_ESC, "Renamed"}, KEY(ESC));
     fm_prepare_prompt(script);
     assert(disabled == (1u << 5));
     fm_prompt(5, script, edit, run);
@@ -368,7 +422,7 @@ int main(void) {
     expected = "/x";
     fm_prompt(4, script, edit, run);
     assert(!expected);
-    PLAY(NULL, KEY(DELETE), TYPE('y'), {KEY_ESC, "Deleted"});
+    PLAY(NULL, KEY(DELETE), TYPE('y'), {KEY_ESC, "Deleted"}, KEY(ESC));
     expected = "";
     fm_prompt(4, script, edit, run);
     assert(!expected);
@@ -400,6 +454,96 @@ int main(void) {
     fm_prompt(5, script, edit, run);
     fm_prepare_prompt(script);
     assert(disabled == ((1u << 3) | (1u << 5)));
+    // A: is left, B: is right. An ordinary Esc dismisses a fresh notice.
+    // Once the notice has expired the same Esc exits FM.
+    format();
+    create("A:/inside.run", sizeof data);
+    START(NULL, {KEY_F2, "@0 L A:/"},
+          WAIT(1499), {KEY_ESC, "Copied"}, {KEY_ESC, "inside.run"});
+    check_file("inside.run");
+    check_file("A:/inside.run");
+    create("A:/second.run", sizeof data);
+    clock_now = UINT32_MAX - 100;
+    START(NULL, KEY(DOWN), {KEY_F2, "second.run"},
+          WAIT(1500), {KEY_ESC, "second.run"});
+    check_file("second.run");
+    START(NULL, KEY(F2), TYPE('y'), {KEY_DOWN, "Copied"}, {KEY_ESC, "second.run"});
+    START(NULL, KEY(TAB), KEY(DOWN), KEY(TAB), TYPE('b'), {KEY_TAB, "@0 L B:/"},
+          {KEY_LEFT, "second.run"}, TYPE('V'), {KEY_TAB, "@0 L A:/"},
+          {KEY_ESC, "second.run"});
+    // An unavailable or removed card is never remapped to A:.
+    removed = true;
+    START(NULL, {KEY_F2, "@1 B: SD unavailable"}, {KEY_ESC, "B: SD unavailable"},
+          {KEY_RIGHT, "inside.run"}, INSERT, TYPE('B'), {KEY_ESC, "inside.run"});
+    START(NULL, REMOVE, KEY(F2), {KEY_ESC, "SD changed"}, {KEY_ESC, "@1 B: SD unavailable"});
+    removed = false;
+    START(NULL, KEY(F2), REMOVE, {'Y', "Overwrite"}, {KEY_ESC, "SD changed"}, KEY(ESC));
+    removed = false;
+    check_file("inside.run");
+    START(NULL, KEY(RIGHT), KEY(DELETE), REMOVE, {'Y', "Delete"}, {KEY_ESC, "SD changed"}, KEY(ESC));
+    removed = false;
+    check_file("inside.run");
+    // Narrow view shows one pane. Tab still selects the other destination.
+    format();
+    create("card.run", sizeof data);
+    width = 32;
+    height = 12;
+    START(NULL, {KEY_TAB, "@0 L A:/"}, {KEY_F2, "@0 R B:/"},
+          {KEY_TAB, "Copied"}, KEY(HOME), {KEY_ESC, "card.run"});
+    check_file("A:/card.run");
+    // A recovery hint is not timed. Enter cannot dismiss it.
+    fail_cleanup = true;
+    START(NULL, KEY(F2), TYPE('y'), {KEY_ENTER, "@0 Copied. Backup left in ~FM*.BAK"},
+          {KEY_ESC, "@11 Esc Back"}, {KEY_ESC, "card.run"});
+    fail_cleanup = false;
+    check_file("~FM00.BAK");
+    check_file("card.run");
+    width = 12;
+    height = 5;
+    fail_rollback = true;
+    START(NULL, KEY(F2), TYPE('y'), {KEY_ENTER, "@0 Copy failed."},
+          {KEY_ESC, "@4 Esc Back"}, {KEY_ESC, "card.run"});
+    fail_rollback = false;
+    check_file("~FM01.BAK");
+    check_file("~FM00.TMP");
+    puts("PASS A:/B: copies, hot removal, idle notices, fresh confirmations and recovery messages");
+
+    // All six topics work from the editor, even with no SD card.
+    removed = true;
+    fm_remember(NULL);
+    width = 53;
+    height = 40;
+#ifdef PC_RUBY
+    #define LANG "Ruby"
+#else
+    #define LANG "Lua"
+#endif
+    next = (Step[]){{KEY_RIGHT, "@2 Editor"}, {KEY_RIGHT, "@2 " LANG},
+        {KEY_RIGHT, "@2 Pixels"}, {KEY_RIGHT, "@2 Standby"},
+        GREY(PROMPT_LIST | PROMPT_RUN), {KEY_RIGHT, "@12 (none)"},
+        {KEY_RIGHT, "@2 File Manager"}, {KEY_ESC, "@2 Editor"}, {0, NULL}};
+    fm_editor_help();
+    assert(!next->key);
+    fm_remember("A:/card.run");
+    next = (Step[]){GREY(PROMPT_RUN), {KEY_ESC, "@12 A:/card.run"}, {0, NULL}};
+    fm_line_help(PROMPT_RUN);
+    assert(!next->key);
+    next = (Step[]){GREY(0), {KEY_ESC, "@6 F3"}, {0, NULL}};
+    fm_line_help(0);
+    assert(!next->key);
+    width = 32;
+    height = 12;
+    next = (Step[]){{KEY_DOWN, "@0 Prompt"}, {KEY_UP, "@2 F1"}, {KEY_END, "@2 Prompt"},
+        {KEY_HOME, "@2 ^"}, {KEY_PAGEDOWN, "@2 Prompt"}, {KEY_PAGEUP, "@2 Grey keys"},
+        {KEY_LEFT, "@2 Prompt"}, {KEY_ESC, "@0 Power"}, {0, NULL}};
+    fm_line_help(0);
+    assert(!next->key);
+    width = 12;
+    height = 5;
+    next = (Step[]){KEY(RIGHT), KEY(END), KEY(DOWN), KEY(LEFT), {KEY_ESC, "@2 Editor"}, {0, NULL}};
+    fm_editor_help();
+    assert(!next->key);
+    puts("PASS F1: prompt, editor and FM context, 6 topics, last file, grey keys, scroll and no SD");
     puts("PASS prompt keys: no file, script, text, deletion, removal and remount");
     puts("PASS FM: navigation, help, run, list, edit, mkdir, rename, delete, copy, recovery, full card");
 }

@@ -8,5 +8,5 @@ bool power_command(const char *line);
 bool power_request(bool off);
 
 // Core 0. Defer I2C and sleep until we leave the FIFO interrupt.
-void power_queue(bool off);
+void power_queue(uint32_t packet);
 void power_poll(void);

@@ -13,6 +13,8 @@
 #include "drivers/sound.h"
 #include "drivers/multicore.h"
 #include "drivers/power.h"
+#include "drivers/session.h"
+#include "drivers/shutdown.h"
 #include "browser.h"
 #include "submodules/kilo/kilo.h"
 #include "picolua-api/sys.h"
@@ -101,7 +103,8 @@ static void handle_screenshot() {
 }
 
 static void keyboard_idle() {
-	if (keyboard_restart_requested()) keyboard_restart();
+	if (shutdown_pending()) shutdown_service();
+    if (keyboard_restart_requested()) keyboard_restart();
 	term_cursor_service();
 	if (should_screenshot) {
 		should_screenshot = false;
@@ -110,7 +113,8 @@ static void keyboard_idle() {
 }
 
 void lua_interrupt(lua_State *L, lua_Debug *ar) {
-	if (keyboard_restart_requested()) keyboard_restart();
+	if (shutdown_pending()) shutdown_service();
+    if (keyboard_restart_requested()) keyboard_restart();
 	term_cursor_service();
   if (should_interrupt) {
 		should_interrupt = false;
@@ -314,6 +318,7 @@ void lua_main() {
 
 	modules_register_wrappers(L);
 	int mounted = fs_mount();
+    session_begin();
 
 	const char* startup_font = mounted ? first_on_card(STARTUP_FONTS) : NULL;
 	if (startup_font) lcd_load_font(startup_font);
@@ -340,7 +345,7 @@ void lua_main() {
 		printf("\x1b[92mSD card mounted!\x1b[m\n");
 		if (!fs_crc_checked()) printf("\x1b[93mThis card refuses CRC checks, so reads are unchecked\x1b[m\n");
 
-		const char* startup_file = first_on_card(STARTUP_FILES);
+		const char* startup_file = session_resume() ? NULL : first_on_card(STARTUP_FILES);
 		if (startup_file) {
 			lua_pre_script(L);
 			if (luaL_dofile(L, startup_file) != LUA_OK) {
@@ -351,8 +356,15 @@ void lua_main() {
 		}
 	}
 
-	while (1) {
-		char line[256];
+    if (session_resume()) {
+        extern const char session_sentinel[];
+        const char *why=start_editor(L,session_sentinel);
+        lua_post_script(L);
+        if (why) puts(why);
+    }
+
+    while (1) {
+        char line[256];
 		keyboard_flush();
 		lcd_buffer_enable(0);
 		term_set_blinking_cursor(true);

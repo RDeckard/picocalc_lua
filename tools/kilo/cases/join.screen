@@ -36,8 +36,8 @@ local v5 = 35 -- line 5
 local v6 = 42 -- line 6
 local v7 = 49 -- line 7
 local v8 = 56 -- line 8
-work.lua                                   19/72  87%
-1574 bytes written on disk
+B:/work.lua                                19/72  87%
+F1 Help F2 Save F3 Find F4 Mark F5 Run Esc Quit
 cccccccccccccccccccccccccccccccccccccc
 yyyyy...o
 
@@ -77,4 +77,4 @@ yyyyy....o.rr.ccccccccc
 yyyyy....o.rr.ccccccccc
 yyyyy....o.rr.ccccccccc
 #################################################GGGG
-
+##......##......##......##......##.....###

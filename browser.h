@@ -11,3 +11,7 @@ void fm_remember(const char *path);
 void fm_prepare_prompt(bool (*script)(const char *));
 void fm_prompt(int key, bool (*script)(const char *), const char *(*edit)(const char *),
                void (*run)(const char *));
+
+// F1 in Kilo. The caller redraws the editor on return.
+void fm_editor_help(void);
+void fm_line_help(unsigned disabled);

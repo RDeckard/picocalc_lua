@@ -64,6 +64,8 @@ typedef struct {
 
 extern font_t font;
 
+void lcd_power_notice(const char *title, const char *advice, const char *back, const char *off);
+void lcd_restore_buffer(void);
 void lcd_reset_pio();
 void lcd_init();
 void lcd_on();

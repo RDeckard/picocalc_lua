@@ -229,7 +229,7 @@ Returns the amount of total system memory
 1. `number` - Amount of memory in bytes
 
 ## `autoStandby([seconds])`
-Returns the idle timeout in seconds for the built-in prompt and editor. Supply an integer from 0 to 86400 to set it for this session. Zero disables automatic standby. The default is 300. For a setting that survives a restart, call `sys.autoStandby(600)` in `lua/main.lua` with your preferred delay.
+Returns the idle timeout in seconds for the built-in prompt and editor. Supply an integer from 0 to 86400. Zero disables automatic standby. The default is 300. When A: is available the setting survives restarts.
 
 The timer skips running scripts, including `keys.wait()` and `term.read()`. See [Standby and power-off](Getting%20Started.md#standby-and-power-off) for the local prompt commands.
 
@@ -431,7 +431,7 @@ Checks if a character is an ASCII printable character
 
 # `fs` - Filesystem
 
-Paths and file names are UTF-8, like Lua strings. The SD card can be taken
+Use `A:/` for internal files and `B:/` or no prefix for the SD card. Paths and file names are UTF-8, like Lua strings. The SD card can be taken
 out and put back at any time: it is mounted again by the next call that needs
 it, and files left open across the swap have to be opened again.
 

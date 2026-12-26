@@ -36,8 +36,8 @@ local v40 = 280 -- line 40
 
 return M
  ]]
-work.lua                                   44/74  87%
-1585 bytes written on disk
+B:/work.lua                                44/74  87%
+F1 Help F2 Save F3 Find F4 Mark F5 Run Esc Quit
 ccccccccccccccccccccccc
 ccccccccccccccccccccccc
 ccccccccccccccccccccccc
@@ -77,4 +77,4 @@ cccccccccccccccccccccccccc
 cccccccc
 ccc
 #################################################GGGG
-
+##......##......##......##......##.....###

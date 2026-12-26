@@ -36,8 +36,8 @@ hello('w')
 ~
 ~
 ~
-work.lua                                    9/10  87%
-129 bytes written on disk
+B:/work.lua                                 9/10  87%
+F1 Help F2 Save F3 Find F4 Mark F5 Run Esc Quit
 yyyyy.yyyyyyyy
 ........mmmmm.oo
 ..yyyyyy.rr
@@ -77,4 +77,4 @@ cccccccccccccccc...o.rrr
 
 
 #################################################GGGG
-
+##......##......##......##......##.....###

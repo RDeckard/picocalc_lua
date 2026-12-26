@@ -1,10 +1,6 @@
 # PicoCalc Lua Getting Started
 
-To use this fork’s built-in File Manager and game controls, [build the firmware from this branch](../README.md#build). The optional shell’s `update` command defaults to [upstream releases](https://github.com/sg/picocalc_lua/releases/latest). The firmware files are named after the board: `picolua-pico` for the Pico (RP2040), and `picolua-pico2`, `picolua-pico2w` and `picolua-pim2w` for RP2350 boards (Pico 2, Pico 2 W, Pimoroni Pico Plus 2 W). The Pico W is not supported: it has too little RAM for the network buffers and the shell together.
-
-To flash an UF2 firmware to your Pico board, connect a USB cable to it while holding down the BOOTSEL button on it. The BOOTSEL button should be accessible through the grill slots on the back of the PicoCalc. Done correctly, the Pico should show up to your computer as a removable drive where you can simply copy the appropriate UF2 file to.
-
-Alternatively, it's recommended to install [a UF2 bootloader](https://github.com/pelrun/uf2loader) to your board, which then can be used to load PicoCalc Lua from the SD card.
+Use the [SD installation instructions](../README.md#install) for this build. The optional shell’s `update` command retrieves upstream releases. Changing OS that way can overwrite your internal files.
 
 ## Defaults
 
@@ -14,6 +10,12 @@ If an SD card is present and able to be mounted, PicoCalc Lua will try to access
 * `lua/main.lua`: to run as soon as the Lua machine is initialized, useful for loading modules or setting default values
 
 When one of them is missing, the file of the same name at the card's root is used instead, which is where releases up to v0.8.0 kept them.
+
+## Saving without a card
+
+Press **F2** in the editor and use `A:/hello.lua`. Run it with `dofile("A:/hello.lua")`. Both `B:/hello.lua` and `hello.lua` refer to the SD card. Use the [matching bootloader menu](../README.md#install) when switching OS.
+
+With A: available the editor keeps a draft after a two-second pause in typing, before F5, before standby and when a compatible BIOS requests shutdown. At startup the editor restores your draft and cursor, skipping the startup script. Save the recovered text with **F2**. If the original has changed, choose a new name.
 
 ## Files on the SD card
 
@@ -36,42 +38,45 @@ A card set up by v0.8.0 or earlier is brought to this layout the first time it s
 
 ## Prompt shortcuts
 
-These shortcuts work at an empty `lua>` prompt. The prompt remembers the last file opened or saved in Kilo or run from FM.
+Press **F1** at the prompt, in Kilo or in the File Manager. Help opens on the current topic, even without an SD card. Use **← / →** to change topics, **↑ / ↓** to scroll and **Esc** to return. You can look up a command while typing it.
+
+Use **F2–F5** on an empty `lua>` line. The prompt remembers the last file opened or saved in Kilo or run from FM. Grey keys are unavailable.
 
 | Key | Action at `lua>` |
 |---|---|
-| F1 or `fkeys` | Show the shortcuts and the name of the last file. |
+| F1 or `fkeys` | Open help and see the name of the last file. |
 | F2 | Open the File Manager (FM). |
 | F3 | Read the last file, one page at a time. |
 | F4 | Edit the last file. With no file, start a blank buffer. |
-| F5 | Run the saved script from SD. |
+| F5 | Run the saved script. |
 
 ## File Manager
 
-Type `fm` or `browser` at the built-in `lua>` prompt. If you use the optional shell, type `exit` first. To copy a file, open the destination folder on the right, press **Tab**, select the file on the left and press **F2**.
+Type `fm` or `browser` at the built-in `lua>` prompt. If you use the optional shell, type `exit` first. FM opens with internal storage (A:) on the left and the SD card (B:) on the right. To copy a file to SD, press **→** and open the destination folder. Press **←**, select the file and press **F2**. If you insert a card while FM is open, press **B** in the target pane to refresh it.
 
 | Key | Action |
 |---|---|
-| F1, H or ? | Show the key guide. Press any key to return. |
+| F1, H or ? | Open help. Press Esc to return to the same selection. |
+| A or B | Open the internal drive or SD card in the active pane. V switches between them. |
 | Tab or ← / → | Switch panes. Below 48 columns only the active pane is visible. |
 | ↑ / ↓, PgUp / PgDn, Home / End | Move through the list. Large folders are sorted in batches. |
 | Enter | Open a folder or edit a Lua script. Choose `..` or press Backspace to go up. |
 | F2 or Y | Copy a file to the other folder. Only Y confirms replacement. |
 | F3 or L | Read a file a page at a time. Press Esc to return early. |
 | F4 or E | Edit a script, a text file (`.txt`, `.md`) or a file without an extension in Kilo. |
-| F5 | Run the selected Lua script from SD. Press a key when it finishes to return to FM. |
+| F5 | Run the selected Lua script. Press a key when it finishes to return to FM. |
 | N | Create an empty file and edit it. Include the extension, e.g. `hello.lua`. Use F4 for an existing file. |
 | R or F6 | Rename a file. |
 | K or F7 | Make a directory in this pane. |
 | Del | Delete a file or empty folder after confirmation. |
 | Space | Show the next part of a long name. |
-| Esc | Cancel or leave FM. |
+| Esc | Dismiss a message, cancel the current action or leave FM. |
 
 Press **N** or **Esc** at a confirmation to keep the original. Replacing a file needs space for a second copy. Paths can be up to 255 bytes including the leading slash.
 
 If FM reports `~FM*.BAK` (previous file) or `~FM*.TMP` (new copy), check the destination folder. Use **F6** to rename the version you need.
 
-Press **F2** in Kilo to return to FM.
+Press **Esc** in Kilo to return to FM. If a save message is visible, the first Esc clears it.
 
 ## Standby and power-off
 
@@ -82,7 +87,14 @@ At the built-in `lua>` prompt, type either command on the PicoCalc keyboard with
 * `standby` puts the device on standby.
 * `poweroff` turns it off. Save your work first. Holding ON/OFF also turns the device off.
 
-The prompt and the editor go on standby after five minutes without a key. Try `sys.autoStandby(30)` for 30 seconds or `sys.autoStandby(0)` to turn the timer off. [The setting](API.md#autostandbyseconds) lasts until restart. The timer skips running scripts, even while they wait for input.
+With BIOS RD4 and the screen on, release **ON/OFF** as soon as `Powering off...` appears. In standby, press and hold briefly, then release. The screen stays off. If saving fails, the screen comes on. In the warning, **Esc** returns to your work so you can save it. To turn off and lose unsaved changes, pause and tap **X**. Your last good save remains available.
+
+**Keep both versions.** In the editor, F2 saves the current file on the drive shown in the status bar. Ctrl+S saves under a new, unused name and leaves the original intact. Further saves update the new file. During an OS switch the menu copies the entire internal drive A:, including its saved draft and preferences. Files on B: remain on the SD card.
+
+**Lights.** Use Alt+, to dim the screen and Alt+. to brighten it. A: remembers the last visible setting. Alt+Space adjusts the keyboard light. Waking restores both lights. Restarting leaves the keyboard light off.
+
+
+The prompt and the editor go on standby after five minutes without a key. Try `sys.autoStandby(30)` for 30 seconds or `sys.autoStandby(0)` to turn the timer off. A: stores [this setting](API.md#autostandbyseconds) and your choice of line numbers (**Ctrl+L** in the editor). The timer skips running scripts, even while they wait for input.
 
 ## Serial console
 
@@ -90,7 +102,7 @@ The same session is also on the USB-C port, as a serial console at 115200 baud, 
 
 ## Running programs
 
-To run a program, you can simply use `dofile` pointing at a valid file in your SD card:
+To run a program, you can simply use `dofile` pointing at a file on either volume:
 
 ```lua
 dofile("script.lua")
@@ -114,13 +126,15 @@ PicoCalc Lua comes with an editor based on [kilo](https://github.com/snaptoken/k
 edit([filename])
 ```
 
-If you omit `filename`, F1 asks for an unused name. `edit("demo.lua")` opens that file if it exists or creates it when you save.
+If you omit `filename`, F2 asks for an unused name. `edit("demo.lua")` opens that file if it exists or creates it when you save.
 
 |               |                            |
 | ------------- | -------------------------- |
 | Shift+Arrows  | Page up/down, move by word |
-| F1            | Save                       |
-| F2            | Quit                       |
+| F1            | Help                       |
+| F2            | Save                       |
+| Ctrl-S        | Save under a new name      |
+| Esc           | Back or quit               |
 | F3            | Find                       |
 | F4            | Mark mode (select)         |
 | F5            | Run current file           |
@@ -129,13 +143,15 @@ If you omit `filename`, F1 asks for an unused name. `edit("demo.lua")` opens tha
 | Ctrl-V        | Paste clipboard            |
 | Ctrl-L        | Toggle line numbers        |
 
-You can try unsaved changes with F5, even without an SD card. Use F1 to save them to the SD card.
+Press **Esc** to dismiss a message, end a selection or leave the editor. If there are unsaved changes, choose **F2** to save and quit, **Esc** to keep editing or **X** to discard. Waiting returns to editing.
 
-After a power cut, look for `~f5-*.lua` in the root of the SD card. Open the copy by name, e.g. `edit("/~f5-01.lua")`. It contains your edits up to that run. Saving with F1 or discarding changes with F2 removes the current session’s copy.
+You can try unsaved changes with F5, even without an SD card. Use F2 to save them.
 
-An open file takes roughly one and three quarter times its size in memory: the 41 KB `shell.lua` needs a little over 70 KB of the 170 KB or so that a freshly started shell has free on an RP2350 board. `edit` refuses a file that does not fit, with `not enough memory`, and leaves it untouched. If memory runs out while editing, the status line says so; nothing already typed is lost, and F1 still saves.
+If the internal draft could not be saved at F5, look for `~f5-*.lua` in the root of the SD card. Open the copy by name, e.g. `edit("/~f5-01.lua")`. It contains your edits up to that run. Saving with F2 or discarding changes with Esc then X removes the current session’s copy.
 
-F1 writes the text to a file beside the original (`name.~tmp`) and renames it over the original only when all of it is written, so a save that fails partway (a full card, say) leaves the old file as it was. The card needs room for both for that moment. If `name.~tmp` already exists, check its contents and rename it before saving again.
+An open file takes roughly one and three quarter times its size in memory: the 41 KB `shell.lua` needs a little over 70 KB of the 170 KB or so that a freshly started shell has free on an RP2350 board. `edit` refuses a file that does not fit, with `not enough memory`, and leaves it untouched. If memory runs out while editing, the status line says so; nothing already typed is lost, and F2 still saves.
+
+F2 writes the text to a file beside the original (`name.~tmp`) and renames it over the original only when all of it is written, so a save that fails partway (a full card, say) leaves the old file as it was. The card needs room for both for that moment. If `name.~tmp` already exists, check its contents and rename it before saving again.
 
 ### ComputerCraft editor
 
@@ -147,7 +163,7 @@ The `lua/main.lua` startup file included in `sd_files` has a commented out invoc
 ccedit("filename")
 ```
 
-where `"filename"` is a valid path in your SD card. In case the file doesn't exist, a new one will be created at that path.
+where `"filename"` is a valid path on either volume. In case the file doesn't exist, a new one will be created at that path.
 
 ## Fonts
 

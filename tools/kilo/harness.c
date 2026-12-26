@@ -19,7 +19,7 @@
 //   KILO_RAW=path       everything sent to the terminal is written there
 //
 // It prints the heap's peak, and exits 0, or 2 if the editor would not start, 3 if it would not quit
-// (when the keys run out the harness presses ESC, then F2), 4 if it left memory allocated.
+// (when the keys run out the harness presses ESC, then X), 4 if it left memory allocated.
 
 #include <ctype.h>
 #include <errno.h>
@@ -86,7 +86,14 @@ static char *keys;
 static size_t key_pos;
 static int repeat_left;
 static input_event_t repeat_event;
-static time_t now = 1000;
+static uint32_t now = 1000000;
+static unsigned wake;
+static keyboard_callback_t wait_hook;
+void keyboard_set_wait_hook(keyboard_callback_t fn) { wait_hook = fn; }
+unsigned keyboard_wait_epoch(void) { return wake; }
+unsigned char keyboard_getstate(unsigned char code) { return getenv("HOLD_X") && code == 'x'; }
+uint32_t standby_ms(void) { return now; }
+void fm_editor_help(void) { if (keyboard_getchar()!=KEY_ESC) exit(9); }
 static int keys_ran_out;
 static void snapshot(void);
 
@@ -129,11 +136,11 @@ input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 		char c = keys[key_pos];
 		if (!c) {
 			// a failed allocation can leave a script short of its own quit, in a prompt or in mark mode
-			if (++keys_ran_out > 8) {
+			if (getenv("STRICT_KEYS") || ++keys_ran_out > 16) {
 				fprintf(stderr, "the editor would not quit\n");
 				exit(3);
 			}
-			ev.code = (keys_ran_out == 1) ? KEY_ESC : KEY_F2;
+			ev.code = keys_ran_out % 2 ? KEY_ESC : 'x';
 			return ev;
 		}
 		key_pos++;
@@ -153,9 +160,16 @@ input_event_t keyboard_wait_ex(bool nomod, bool onlypressed) {
 			*star = '\0';
 			count = atoi(star + 1);
 		}
-		if (!strcmp(name, "CUT")) _Exit(0);
+		if (!strcmp(name, "MS") || !strcmp(name, "WAKE")) {
+            if (name[0]=='M') now += count; else ++wake;
+            if (wait_hook) wait_hook();
+            snapshot();
+            continue;
+        }
+        if (!strcmp(name, "CUT")) _Exit(0);
 		if (!strcmp(name, "WAIT")) {
-			now += 6 * count;
+			now += 6000 * count;
+            if (wait_hook) wait_hook();
 			continue;
 		}
 		if (!parse_named(name, &ev)) {
@@ -477,7 +491,7 @@ int main(int argc, char **argv) {
 	if (raw) fclose(raw);
 	if (getenv("KILO_SCREEN")) dump_screen(getenv("KILO_SCREEN"));
 	fprintf(stderr, "heap peak %zu bytes in %ld allocations\n", heap_peak, alloc_calls);
-	if (keys_ran_out) fprintf(stderr, "the keys ran out, so the harness pressed ESC and F2\n");
+	if (keys_ran_out) fprintf(stderr, "the keys ran out, so the harness pressed ESC and X\n");
 	if (heap_used) {
 		fprintf(stderr, "%zu bytes were left allocated\n", heap_used);
 		status = 4;

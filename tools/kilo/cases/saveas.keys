@@ -1,1 +1,1 @@
-local n = 12 -- named later<ENTER>--[[ open<ENTER>still open<ENTER>]] print("x")<F1>abc<ESC><F1>work.luaa<BS><ENTER><UP>!<F1><F2>
+local n = 12 -- named later<ENTER>--[[ open<ENTER>still open<ENTER>]] print("x")<F2>abc<ESC><F2>work.luaa<BS><ENTER><UP>!<F2><ESC><ESC>

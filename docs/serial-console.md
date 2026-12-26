@@ -37,7 +37,7 @@ The PicoCalc's screen is 53 columns by 40 rows with the default font. The shell 
 
 Ctrl-C stops a running program as the Break key does, and throws away anything typed ahead of it. While a program is waiting for a key, Ctrl-C reaches it as a key instead: at the shell prompt it gives up the line being typed.
 
-Ctrl-S and Ctrl-Q are the characters XON/XOFF flow control uses, so a terminal program with that flow control turned on keeps them for itself. The editor saves with F1 and quits with F2.
+Ctrl-S and Ctrl-Q are the characters XON/XOFF flow control uses, so a terminal program with that flow control turned on keeps them for itself. In the editor, press F1 for help, F2 to save and Esc to quit.
 
 ## Pasting
 

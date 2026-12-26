@@ -36,8 +36,8 @@ function M.sum(list)
   return "this line is a good deal longer than the fi
 end
 local v22 = 154 -- line 22
-work.lua                                   58/78  87%
-1756 bytes written on disk
+B:/work.lua                                58/78  87%
+F1 Help F2 Save F3 Find F4 Mark F5 Run Esc Quit
 ........yyyyyy.gggg
 ......yyy
 ..yyy
@@ -77,4 +77,4 @@ yyyyyyyy
 yyy
 yyyyy.....o.rrr.cccccccccc
 #################################################GGGG
-
+##......##......##......##......##.....###

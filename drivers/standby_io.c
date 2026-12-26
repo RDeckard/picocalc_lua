@@ -137,7 +137,8 @@ void standby_release_pin(void) {
 }
 
 void standby_wait_for_pin(void) {
-	const absolute_time_t deadline = make_timeout_time_ms(30000);
+	extern bool shutdown_enabled(void);
+	const absolute_time_t deadline = make_timeout_time_ms(shutdown_enabled()?1000:30000);
 	const alarm_id_t alarm = add_alarm_at(deadline, on_check, NULL, false);
 	if (alarm <= 0) {
 		sleep_ms(200);  // No safety timer available. Check the register instead.

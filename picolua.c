@@ -17,6 +17,7 @@
 #include "drivers/sound.h"
 #include "drivers/multicore.h"
 #include "drivers/power.h"
+#include "drivers/shutdown.h"
 #ifdef PICOCALC_HAS_WIFI
 #include "drivers/wifi.h"
 #endif
@@ -28,6 +29,7 @@ int main() {
 	serial_init();
 	lcd_init();
 	keyboard_init();
+	keyboard_lights_start();
 	stdio_picocalc_init(); 
 	fs_init();
 	multicore_init();
@@ -37,6 +39,7 @@ int main() {
 
 	while (true) {
 		power_poll();
+		if (shutdown_pending()) continue;
 		fs_poll();
 
 #ifdef PICOCALC_HAS_WIFI

@@ -3,6 +3,10 @@
 
 #include "standby.h"
 #include "standby_io.h"
+#ifdef PC_STORAGE
+#include "shutdown.h"
+#include "session.h"
+#endif
 
 static const uint8_t LCD = 0x05;
 static const uint8_t KEYBOARD = 0x0a;
@@ -62,6 +66,10 @@ static bool wait_for_key(int minimum) {
 	uint32_t last_check = standby_ms();
 	unsigned failures = 0;
 	for (;;) {
+#ifdef PC_STORAGE
+        // A lost standby signature must not hide a subsequent long press.
+        if (shutdown_check() != SD_IDLE) return shutdown_pending();
+#endif
 		const uint32_t start = standby_ms();
 		for (int i = 0; i < FIFO_CAPACITY; ++i) {
 			const int event = standby_exchange(FIFO, 0);
@@ -117,6 +125,14 @@ static bool wait_for_controller(void) {
 	uint32_t last = standby_ms();
 	int state = arm(pin);
 	while (state == ARMED || state == BUS) {
+#ifdef PC_STORAGE
+        // A long press between the last poll and ARM has no new edge.
+        // Check before sleeping and again on each watchdog wake-up.
+        if (shutdown_check() != SD_IDLE) {
+            state=AWAKE;
+            break;
+        }
+#endif
 		if (state == ARMED && pin) {
 			if (!standby_pin_high()) {
 				standby_wait_for_pin();
@@ -164,22 +180,48 @@ static bool restore(uint8_t reg, uint8_t level) {
 	return false;
 }
 
+// Retain both levels across the core-1 checkpoint. A normal wake restores
+// them here. A long press keeps the display dark unless shutdown fails.
+static uint8_t screen_level, keys_level;
+static bool dark;
+bool standby_dark(void) { return dark; }
+
+bool standby_restore(void) {
+    if (!dark) return true;
+    standby_panel(true);
+    bool screen = restore(LCD, screen_level);
+    bool keys = restore(KEYBOARD, keys_level);
+    dark = false;
+    return screen && keys;
+}
+
 bool standby_run(void) {
-	const int lcd = value(LCD, 0);
-	const int kbd = value(KEYBOARD, 0);
-	if (lcd < 0 || kbd < 0) {
-		return false;
-	}
-	const int screen_level = lcd < 16 ? 16 : lcd;
-	bool woke = false;
-	const int minimum = darken();
-	if (minimum >= 0) {
-		standby_panel(false);  // DISPOFF retains the frame in GRAM
-		woke = value(STANDBY, 0) == READY ? wait_for_controller() : wait_for_key(minimum);
-		standby_panel(true);
-	}
-	// Try both writes even if the first one fails.
-	bool screen = restore(LCD, screen_level);
-	bool keys = restore(KEYBOARD, kbd);
-	return woke && screen && keys;
+    const int lcd = value(LCD, 0);
+    const int kbd = value(KEYBOARD, 0);
+    if (lcd < 0 || kbd < 0) return false;
+    screen_level = lcd < 16 ? 16 : lcd;
+#ifdef PC_STORAGE
+    if (lcd<16) screen_level=session_visible_lcd();
+#endif
+    keys_level = kbd;
+#ifdef PC_STORAGE
+    // Check here even when core 0 last polled less than 300 ms ago.
+    Shutdown reason = shutdown_check();
+    if (reason != SD_IDLE) return reason != SD_UNKNOWN;
+#endif
+    const int minimum = darken();
+    if (minimum < 0) {
+        restore(LCD, screen_level);
+        restore(KEYBOARD, keys_level);
+        return false;
+    }
+    standby_panel(false);  // DISPOFF retains the frame in GRAM
+    dark = true;
+    bool woke = value(STANDBY, 0) == READY ? wait_for_controller() : wait_for_key(minimum);
+#ifdef PC_STORAGE
+    reason = shutdown_check();
+    if (shutdown_pending()) return true;
+    if (reason == SD_UNKNOWN) woke = false;
+#endif
+    return standby_restore() && woke;
 }

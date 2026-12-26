@@ -33,6 +33,11 @@ enum FIFO_CODES {
 
 	FIFO_STANDBY,
 	FIFO_POWEROFF,
+	FIFO_FLASH_PARK,
+    FIFO_POWER_CHECK,
+    FIFO_POWER_NOTICE,
+    FIFO_POWER_COMMIT,
+    FIFO_POWER_ABORT,
 };
 
 void multicore_fifo_push_string(const char* string, size_t len);

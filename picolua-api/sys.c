@@ -264,7 +264,8 @@ static int l_auto_standby(lua_State *L) {
 	if (lua_gettop(L)) {
 		lua_Integer seconds = luaL_checkinteger(L, 1);
 		luaL_argcheck(L, seconds >= 0 && seconds <= 86400, 1, "expected 0 to 86400 seconds");
-		keyboard_set_auto_standby((unsigned)seconds);
+		extern bool session_setting(unsigned);
+		if (!session_setting((unsigned)seconds)) return luaL_error(L, "Could not save setting");
 	}
 	lua_pushinteger(L, keyboard_auto_standby());
 	return 1;
