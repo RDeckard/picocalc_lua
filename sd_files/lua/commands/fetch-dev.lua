@@ -70,7 +70,8 @@ return {
     term.write("To install:\n")
     term.write("  " .. c.cyan .. "tar x /" .. archive .. c.white
       .. "  (answer 'a' at the overwrite prompt)\n")
-    term.write("  reboot holding " .. c.yellow .. "Up Arrow" .. c.white
+    term.write("  Back up A: first. This is a raw UF2.\n")
+    term.write("  With UF2 Loader, restart holding " .. c.yellow .. "F1" .. c.white
       .. " and pick " .. c.cyan .. uf2 .. c.white .. " from /" .. dir .. "/\n")
   end
 }

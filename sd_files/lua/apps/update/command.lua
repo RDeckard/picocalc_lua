@@ -175,8 +175,9 @@ end
 
 local function write_install_steps(fw_name, fw_dir)
   term.write("To install firmware:\n")
-  term.write("  1. Reboot while holding " .. c.yellow
-    .. "Up Arrow" .. c.white .. " to enter uf2-loader\n")
+  term.write("  Back up A: first. This is a raw UF2.\n")
+  term.write("  1. Restart holding " .. c.yellow
+    .. "F1" .. c.white .. " to open UF2 Loader.\n")
   term.write("  2. Select " .. c.cyan .. fw_name
     .. c.white .. " from /" .. fw_dir .. "/\n")
 end
