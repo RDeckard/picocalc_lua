@@ -943,7 +943,7 @@ Sets the mask color used for sprite transparency in a sheet
 1. `mask : number` - The [`color`](#colors---color-functions-and-constants) to be used as transparency
 
 ## `Spritesheet:save(filename)`
-Saves the spritesheet to a file, replacing any existing file at that path
+Saves the spritesheet to a file on A: or B:. Choose a new name to keep the previous version. Saving replaces any existing file at that path. If a write or the final close fails, Lua raises an error and the file may be incomplete.
 
 **Parameters**
 1. `filename : string` - The path for the file to be saved on disk
