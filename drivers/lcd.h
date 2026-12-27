@@ -38,7 +38,7 @@ void lcd_fill_local(u16 color, int x, int y, int width, int height);
 void lcd_clear_local();
 bool lcd_buffer_enable_local(int mode);
 void lcd_buffer_blit_local();
-void lcd_draw_char_local(int x, int y, u16 fg, u16 bg, char c);
+void lcd_draw_char_local(int x, int y, u16 fg, u16 bg, unsigned c);
 void lcd_draw_text_local(int x, int y, u16 fg, u16 bg, const char* text, size_t len, u8 align);
 void lcd_scroll_local(int lines);
 void lcd_clear_local();
@@ -131,7 +131,7 @@ static inline void lcd_buffer_blit() {
 	}
 }
 
-static inline void lcd_draw_char(int x, int y, u16 fg, u16 bg, char c) {
+static inline void lcd_draw_glyph(int x, int y, u16 fg, u16 bg, unsigned c) {
 	if (get_core_num() == 0) lcd_draw_char_local(x, y, fg, bg, c);
 	else {
 		multicore_fifo_push_blocking_inline(FIFO_LCD_CHAR);
@@ -141,6 +141,10 @@ static inline void lcd_draw_char(int x, int y, u16 fg, u16 bg, char c) {
 		multicore_fifo_push_blocking_inline((uint32_t)bg);
 		multicore_fifo_push_blocking_inline((uint32_t)c);
 	}
+}
+
+static inline void lcd_draw_char(int x, int y, u16 fg, u16 bg, char c) {
+    lcd_draw_glyph(x, y, fg, bg, (u8)c);
 }
 
 static inline void lcd_draw_text(int x, int y, u16 fg, u16 bg, const char* text, size_t len, u8 align) {

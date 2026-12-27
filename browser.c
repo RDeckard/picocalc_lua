@@ -13,6 +13,7 @@
 #include "drivers/keyboard.h"
 #include "drivers/standby_io.h"
 #include "drivers/term.h"
+#include "drivers/help_font.h"
 
 typedef struct {
     char dir[FF_MAX_LFN + 1];  // Absolute, including the final slash.
@@ -131,7 +132,7 @@ static void write_text(const char *text) {
 #define GOLD "\033[93m"
 #define SELECT "\033[7m"
 
-// The terminal font has printable ASCII only. Never feed an SD name to
+// Only F1 can use the extra glyphs. Never feed an SD name to
 // the escape parser or use these display bytes for filesystem operations.
 static void field(int x, int y, int width, const char *style, const char *text) {
     char line[256];
@@ -140,7 +141,7 @@ static void field(int x, int y, int width, const char *style, const char *text) 
     int i = 0;
     while (*text && i < width) {
         unsigned char c = *text++;
-        line[i++] = c >= 32 && c < 127 ? c : '?';
+        line[i++] = (c >= 32 && c < 127) || (term_help_active && help_cell(c)) ? c : '?';
     }
     if (*text) line[width - 1] = '>';
     memset(line + i, ' ', width - i);
@@ -657,7 +658,7 @@ static Action pick(Browser *b, List *lists, char *path, const char *message) {
             loc->selected[0] = 0;
             message = reload(b, lists, NULL);
         } else if (key == KEY_F1) {
-            show_help(FILES, disabled_shortcuts(b->script));
+            show_help("Files", files_lines, 0);
             draw(b, lists);
         } else if (changed(loc, list) ||
                    (key == KEY_F2 && changed(&b->side[1-side], &lists[1-side]))) {

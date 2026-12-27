@@ -58,6 +58,11 @@ def declare(data, model, identity, name, release, begin=0, end=0, abi=0, *, desc
     page = prefix + struct.pack('<I', zlib.crc32(prefix)) + b'\xff'*128
     buf += struct.pack('<8I256s220xI', *header[:3],0x10000000+len(image),256,count,count+1,
                        FAMILY[model],page,0x0ab16f30)
+    # PCLANG1 lives in the last UF2 block's padding, outside the 256-byte
+    # PCVOL1 page. Older binaries and older menus need no special handling.
+    capability = b'PCLANG1\x00'
+    if capability in image:
+        buf[-512 + 288:-512 + 296] = capability
     return bytes(buf)
 
 

@@ -96,10 +96,21 @@ int standby_exchange(uint8_t reg, uint8_t arg) {
 static int keyboard_register(uint8_t command) {
     if (atomic_exchange(&i2c_in_use, true)) return -1;
     uint8_t bytes[2];
-    bool ok = i2c_write_timeout_us(KBD_MOD,KBD_ADDR,&command,1,false,I2C_TIMEOUT)==1 &&
-        i2c_read_timeout_us(KBD_MOD,KBD_ADDR,bytes,2,false,I2C_TIMEOUT)==2;
-    atomic_store(&i2c_in_use,false);
-    return ok ? bytes[0] | (bytes[1]<<8) : -1;
+    int result = i2c_write_timeout_us(KBD_MOD, KBD_ADDR, &command, 1, false, I2C_TIMEOUT);
+    bool ok = result == 1;
+    if (ok) {
+        result = i2c_read_timeout_us(KBD_MOD, KBD_ADDR, bytes, 2, false, I2C_TIMEOUT);
+        ok = result == 2;
+    }
+    // A timed-out transfer can leave the Pico I2C controller stalled. Reset
+    // it once per outage while we own the bus. Never replay a FIFO read.
+    static unsigned timeouts;
+    if (command == REG_ID_FIF) {
+        if (result != PICO_ERROR_TIMEOUT) timeouts = 0;
+        else if (timeouts < 3 && ++timeouts == 3) i2c_init(KBD_MOD, KBD_SPEED);
+    }
+    atomic_store(&i2c_in_use, false);
+    return ok ? bytes[0] | (bytes[1] << 8) : -1;
 }
 
 // Single I2C bus, shared by the scanner and the RD4 handshake. Take the

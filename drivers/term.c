@@ -1,4 +1,5 @@
 #include "term.h"
+#include "help_font.h"
 #include "browser.h"
 
 #include "pico/stdlib.h"
@@ -285,11 +286,15 @@ void term_clear() {
 	serial_clear();
 }
 
+bool term_help_active;
+
 static void term_draw_char(int x, int y, u16 fg, u16 bg, char c) {
+    unsigned glyph = (unsigned char)c;
+    if (term_help_active && help_cell(c)) glyph += 256 - HELP_FIRST;
 	y %= lcd_current_height;
-	lcd_draw_char(x, y, fg, bg, c);
+	lcd_draw_glyph(x, y, fg, bg, glyph);
 	if (y > lcd_current_height - font.glyph_height)
-		lcd_draw_char(x, y - lcd_current_height, fg, bg, c);
+		lcd_draw_glyph(x, y - lcd_current_height, fg, bg, glyph);
 }
 
 static void term_erase_char(int x, int y, u16 bg) {
@@ -536,7 +541,7 @@ static void out_char(char c) {
 	//else if (c == '\r') ansi.x = 0;
 	else {
 		if (c == '\t') c = ' ';
-		if (c >= 32 && c < 127) {
+		if ((c >= 32 && c < 127) || (term_help_active && help_cell(c))) {
 			should_scroll();
 			term_put_cell(ansi.x, ansi.y, fg, bg, c);
 			ansi.x += 1;

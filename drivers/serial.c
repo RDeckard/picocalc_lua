@@ -7,6 +7,7 @@
 
 #include "serial.h"
 #include "term.h"
+#include "help_font.h"
 
 #define SERIAL_UART  uart0
 #define SERIAL_TX    0
@@ -194,7 +195,11 @@ void serial_cell(int col, int row, u16 fg, u16 bg, char c) {
 	if (!enabled) return;
 	move(col, row);
 	colours(fg, bg);
-	put_char((c >= 32 && c < 127) ? c : ' ');
+	if (term_help_active && help_cell(c)) {
+		unsigned i = ((unsigned char)c - HELP_FIRST) * 2;
+		put_char(HELP_LETTERS[i]);
+		put_char(HELP_LETTERS[i + 1]);
+	} else put_char((c >= 32 && c < 127) ? c : ' ');
 	ucol++;
 }
 

@@ -1,0 +1,204 @@
+PicoLua help 1 fr
+[prompt]
+#Prompt
+F1  Aide à tout moment  fkeys
+Sur une ligne vide
+F2  File Manager        fm
+F3  Lire le dernier fichier
+F4  Éditer le dernier fichier ou en créer un
+F5  Lancer le script enregistré
+Touches grisées inactives
+
+#Dernier fichier
+@
+
+bootloader   Menu des OS sur SD
+
+#Essai
+Esc, puis tape à l'invite
+>print(6 * 7)
+Appuie sur Enter pour voir 42.
+Tape edit() pour créer un programme.
+Dans l'éditeur, tape print(6 * 7)
+F5 lance le code. Une touche pour revenir.
+F2 enregistre. Essaie A:/demo.lua
+
+#Ligne de commande
+Up / Down     Commande précédente / suivante
+Left / Right  Déplacer le curseur
+Home / End    Début / fin de ligne
+Ctrl+C        Effacer la saisie
+Ctrl+L        Effacer l'écran
+Brk           Interrompre le programme
+[/]
+[files]
+#File Manager
+A             Disque interne de l'OS
+B             Carte SD
+V             Changer de disque
+Tab           Autre volet, même en vue étroite
+Left / Right  Volet gauche / droit
+Up / Down     Changer de ligne
+PgUp / PgDn   Page préc. / suiv.
+Home / End    Premier / dernier
+Enter         Ouvrir un dossier ou éditer un script
+Backspace     Dossier parent
+Space         Suite du nom long
+
+#Fichier sélectionné
+F1  H  ?      Aide
+F2  Y         Copier dans l'autre volet
+F3  L         Lire (Esc pour revenir)
+F4  E         Éditer un script ou du texte
+F5            Lancer le script enregistré
+N             Créer puis éditer
+R   F6        Renommer
+K   F7        Créer un dossier
+Del           Supprimer fichier ou dossier vide
+Y / N         Confirmer / annuler
+Esc           Fermer, annuler, quitter FM
+
+#Copie sur SD
+À droite, choisis un dossier sur B:
+À gauche, choisis un fichier sur A:
+F2 copie. Seul Y peut remplacer un fichier.
+[/]
+[editor]
+#Editor
+F1      Aide
+F2      Enregistrer le fichier
+Ctrl+S  Enregistrer sous...
+F3      Chercher. Parcourir avec les flèches.
+        Enter valide. Esc annule.
+F4      Sélectionner avec les flèches
+F5      Lancer même sans enregistrer
+Brk     Interrompre le programme
+Esc     Annuler ou quitter
+
+#Édition
+Ctrl+C  Copier la sélection
+Ctrl+X  Couper la sélection
+Ctrl+V  Coller
+Ctrl+L  Afficher ou masquer les numéros de ligne
+Home    Début de ligne
+End     Fin de ligne
+
+#Enregistrer
+Interne   A:/demo.lua
+Carte SD  B:/demo.lua ou demo.lua
+Ctrl+S garde l'original. Prends un nom libre.
+F2 met ensuite ce fichier à jour.
+Si le fichier a changé, prends un autre nom.
+
+#Modifications en cours
+Après Esc, F2 enregistre et quitte.
+Esc reprend la saisie. X perd les changements.
+Attendre ne supprime rien.
+[/]
+[lua]
+#Lua   Essaie dans l'éditeur
+>local function square(n)
+>  return n * n
+>end
+>for i = 1, 5 do
+>  print(square(i))
+>end
+F5 affiche 1, 4, 9, 16 et 25.
+
+#Saisie au clavier
+>local name = term.read("Name? ")
+>print("Hello, " .. name .. "!")
+Tape Ada puis Enter pour voir Hello, Ada!
+
+#Les listes commencent à 1
+>local names = {"Ana", "Lee"}
+>print(names[1])
+>for _, name in ipairs(names) do
+>  print(name)
+>end
+
+#Conditions
+>local x = 12
+>if x > 10 then
+>  print("big")
+>else
+>  print("small")
+>end
+
+#À l'invite, éditer ou lancer
+>edit("A:/demo.lua")
+>dofile("A:/demo.lua")
+[/]
+[draw]
+#Pixels   0,0 en haut à gauche
+Tape ce code dans l'éditeur, puis F5.
+>draw.clear()
+>draw.circle(160,160,50,colors.cyan)
+>local s <close> = draw.newSprites(16,16)
+>for i = 0, 15 do
+>  s:setPixel(i,i,colors.yellow)
+>end
+>s:blit(152,152)
+Un trait jaune dans un cercle cyan.
+
+#Touches de jeu
+Lis les touches à chaque image. Maintiens Right
+pour compter. Relâche pour lire. Esc arrête.
+>local x = 0
+>while true do
+>  btn_update()
+>  if btnd(keys.esc) then break end
+>  if btnh(keys.right) then x = x + 1 end
+>  if btnu(keys.right) then print(x) end
+>  local t = os.clock()
+>  repeat until os.clock() - t >= 0.02
+>end
+
+btnd   Appui
+btnh   Maintien
+btnu   Relâchement
+[/]
+[power]
+#Veille
+ON/OFF met en veille. Réappuie pour reprendre.
+Mémoire, variables et éditeur conservés.
+Veille à l'invite locale avec standby.
+Veille après 60 s sans activité (0 la désactive)
+>sys.autoStandby(60)
+
+#Extinction
+F2 enregistre dans l'éditeur. Maintiens ON/OFF
+pour éteindre. Relâche à Powering off...
+Au démarrage, nouvelle session.
+
+#Brouillon
+Avec A:, l'éditeur garde un brouillon
+après une pause, avant F5 et à la mise en veille.
+Un BIOS compatible le demande aussi à l'arrêt.
+Il se rouvre au curseur au démarrage.
+Le fichier d'origine reste intact.
+F2 enregistre le texte récupéré.
+
+#Échec de sauvegarde à l'arrêt
+Esc pour revenir. F2 dans l'éditeur.
+Ctrl+S enregistre dans un autre fichier.
+Pour éteindre sans sauver, attends puis tape X.
+
+#Switch OS
+Tape bootloader à l'invite locale.
+Dans un programme
+>sys.bootloader()
+Laisse la SD en place. Le Pico redémarre.
+Brouillons gardés sur A:, variables perdues.
+Si le menu ou la sauvegarde échoue, tu restes ici.
+Ou maintiens F1 à l'allumage.
+Le menu copie tout A: sur SD,
+brouillons et préférences compris.
+B: reste sur SD. Garde la même carte.
+
+#Éclairage
+Alt+, descend à zéro ou à 16 selon le BIOS.
+Alt+. remonte. Au réveil, l'écran est visible.
+A: garde la dernière luminosité visible.
+Alt+Space éclaire le clavier. Il démarre éteint.
+[/]

@@ -1,7 +1,5 @@
 // Plain text in flash, rendered a row at a time. This must also work in
 // Kilo with little heap left, and with no card or internal volume.
-typedef enum { PROMPT, FILES, EDITOR, LANGUAGE, DRAWING, POWER, TOPICS } HelpTopic;
-
 #ifdef PC_RUBY
 #define LANGUAGE_NAME "Ruby"
 #define SAMPLE "A:/demo.rb"
@@ -135,6 +133,12 @@ static const char *const language_lines[] = {
     ">end",
     " Press F5 to see 1, 4, 9, 16 and 25.",
     "",
+    "#Keyboard input",
+    ">print \"Name? \"",
+    ">name = gets",
+    ">puts \"Hello, #{name}!\"",
+    " Type Ada and press Enter to see Hello, Ada!",
+    "",
     "#Arrays start at 0",
     ">names = [\"Ana\", \"Lee\"]",
     ">puts names[0]",
@@ -160,6 +164,11 @@ static const char *const language_lines[] = {
     ">  print(square(i))",
     ">end",
     " Press F5 to see 1, 4, 9, 16 and 25.",
+    "",
+    "#Keyboard input",
+    ">local name = term.read(\"Name? \")",
+    ">print(\"Hello, \" .. name .. \"!\")",
+    " Type Ada and press Enter to see Hello, Ada!",
     "",
     "#Lists start at 1",
     ">local names = {\"Ana\", \"Lee\"}",
@@ -256,7 +265,7 @@ static const char *const power_lines[] = {
     "#Draft recovery",
     " With A: available the editor keeps a draft",
     " after a short pause, before F5 and on sleep.",
-    " BIOS RD4 also requests a save before power-off.",
+    " A compatible BIOS asks for a save on shutdown.",
     " A draft reopens at your cursor on restart.",
     " It does not replace the original file.",
     " F2 saves the recovered text.",
@@ -283,47 +292,55 @@ static const char *const power_lines[] = {
     " B: files stay on the card. Use it to return.",
     "",
     "#Lights",
-    " Alt+, dims the screen. Alt+. brightens it.",
-    " A: remembers the last visible brightness.",
-    " Alt+Space changes the keyboard light.",
-    " It starts off after a restart.",
+    " Alt+, dims to off (some BIOSes stop at 16).",
+    " Alt+. brightens. Wake restores visible light.",
+    " A: keeps the last visible screen brightness.",
+    " Alt+Space adjusts key lights. Off at startup.",
     NULL
 };
 
-static const struct {
+typedef struct {
     const char *name;
     const char *const *lines;
-} topics[TOPICS] = {
-    {"Prompt", prompt_lines}, {"Files", files_lines}, {"Editor", editor_lines},
-    {LANGUAGE_NAME, language_lines}, {"Draw", drawing_lines}, {"Power", power_lines}
-};
+} HelpTab;
 
-static void help_header(int width, int height, int topic) {
-    // All tabs on the usual 53- and 40-column displays.
+#include "help_pack.inc"
+
+static void help_header(int width, int height, const HelpTab *tabs, int total, int tab, bool scroll,
+                        bool french, bool toggle, bool unsaved) {
     int n = 0;
-    for (int i = 0; i < TOPICS; i++) n += strlen(topics[i].name) + 1;
+    for (int i = 0; i < total; i++) n += strlen(tabs[i].name) + 1;
     if (width >= n) {
         int col = 0;
-        for (int i = 0; i < TOPICS; i++) {
-            int w = strlen(topics[i].name);
-            field(col, 0, w, i == topic ? CYAN SELECT : CYAN, topics[i].name);
+        for (int i = 0; i < total; i++) {
+            int w = strlen(tabs[i].name);
+            field(col, 0, w, i == tab ? CYAN SELECT : CYAN, tabs[i].name);
             col += w + 1;
         }
     } else {
-        field(0, 0, width, CYAN SELECT, topics[topic].name);
-        char pos[] = {'1'+topic, '/', '0'+TOPICS, 0};
+        field(0, 0, width, CYAN SELECT, tabs[tab].name);
+        char pos[] = {'1'+tab, '/', '0'+total, 0};
         field(width-3, 0, 3, CYAN SELECT, pos);
     }
-    const char *nav = width >= 44 ? "Left/Right Topic   Up/Down Scroll   Esc Back" :
-                      width >= 30 ? "< > Topic   Up/Dn Scroll   Esc" :
+    const char *nav = scroll && width >= 44 ? "Left/Right Topic   Up/Down Scroll   Esc Back" :
+                      scroll && width >= 30 ? "< > Topic   Up/Dn Scroll   Esc" :
+                      width >= 27 ? "Left/Right Topic   Esc Back" :
                       width >= 20 ? "< > Topic   Esc Back" : "< >  Esc";
+    if (french) {
+        nav = scroll && width >= 40 ? "< > Onglets   Up/Down Suite   Esc Retour" :
+              scroll && width >= 28 ? "< > Onglets  Up/Down  Esc" :
+              width >= 22 ? "< > Onglets Esc Retour" : "< >  Esc";
+    }
+    if (toggle && width >= n + 6) {
+        field(width-6, 0, 6, GOLD, french ? "L EN" : "L FR");
+        if (unsaved) field(width-1, 0, 1, GOLD, "*");
+    }
     field(0, height-1, width, SELECT, nav);
 }
 
 // Count and wrap lines without allocating a text buffer for the whole page.
 // Leading marker characters belong to static text only. Never parse names.
-static int help_page(int width, int height, int topic, int skip, unsigned disabled) {
-    const char *const *lines = topics[topic].lines;
+static int help_page(int width, int height, const char *const *lines, int skip, unsigned disabled, bool french) {
     int pos = 0;
     int room = height - 3;
     int wrap = width - 1;
@@ -332,7 +349,7 @@ static int help_page(int width, int height, int topic, int skip, unsigned disabl
         const char *text = *lines++;
         char marker = *text;
         if (marker) text++;
-        if (marker == '@') text = *recent ? recent : "(none)";
+        if (marker == '@') text = *recent ? recent : french ? "(aucun)" : "(none)";
         const char *style = marker == '#' ? GOLD : marker == '>' ? "\033[92m" :
             (marker == '3' || marker == '5') && (disabled & (1u << (marker-'0'))) ?
             "\033[90m" : "";
@@ -348,8 +365,11 @@ static int help_page(int width, int height, int topic, int skip, unsigned disabl
             if (pos >= skip && pos < skip + room) {
                 char row[54];
                 memcpy(row, text, len);
+                if (marker == '@') {
+                    for (int i = 0; i < len; ++i) if ((unsigned char)row[i] >= 127) row[i] = '?';
+                }
                 row[len] = 0;
-                field(0, 2 + pos - skip, wrap, style, row);
+                field(0, 2 + pos - skip, len, style, row);
             }
             pos++;
             text += len;
@@ -359,48 +379,67 @@ static int help_page(int width, int height, int topic, int skip, unsigned disabl
     return pos;
 }
 
-static void show_help(int topic, unsigned disabled) {
+static void show_help(const char *title, const char *const *context, unsigned disabled) {
+    const HelpTab tabs[] = {
+        {title, context}, {LANGUAGE_NAME, language_lines},
+        {"Draw", drawing_lines}, {"Power", power_lines}
+    };
+    const int total = sizeof tabs / sizeof tabs[0];
     int width = term_get_width(), height = term_get_height();
     if (width < 12 || height < 5) return;
-    int skip = 0;
+    int tab = 0, skip = 0, room = height - 3;
+    const int first = context == prompt_lines ? 0 : context == files_lines ? 1 : 2;
+    HelpPack *pack = help_load(NULL, first, context);
+    bool english = pack && session_help_english(), unsaved = false;
     for (;;) {
+        bool translated = pack && pack->lines[0];
+        bool french = translated && !english;
+        term_help_active = french;
         term_clear();
-        help_header(width, height, topic);
-        int room = height - 3;
-        int count = help_page(width, height, topic, skip, disabled);
+        int count = help_page(width, height, french ? pack->lines : tabs[tab].lines,
+                              skip, disabled, french);
+        help_header(width, height, tabs, total, tab, count > room, french, translated, unsaved);
         if (skip) field(width-1, 2, 1, GOLD, "^");
         if (skip + room < count) field(width-1, height-2, 1, GOLD, "v");
-        int key = keyboard_getchar();
-        if (key == KEY_ESC) break;
-        if (key == KEY_LEFT || key == KEY_RIGHT) {
-            topic = (topic + TOPICS + (key == KEY_LEFT ? -1 : 1)) % TOPICS;
-            skip = 0;
-            continue;
-        }
-        if (key == KEY_HOME) skip = 0;
-        else if (key == KEY_END) skip = count;
-        else if (key == KEY_UP) skip--;
-        else if (key == KEY_DOWN) skip++;
-        else if (key == KEY_PAGEUP) skip -= room;
-        else if (key == KEY_PAGEDOWN) skip += room;
-        if (skip > count-room) skip = count-room;
-        if (skip < 0) skip = 0;
+
+        // A held arrow at a page boundary must not flood the display queue.
+        int previous = skip;
+        do {
+            int key = keyboard_getchar();
+            if (key == KEY_ESC) {
+                term_help_active = false;
+                free(pack);
+                term_clear();
+                return;
+            }
+            if (translated && (key == 'L' || key == 'l')) {
+                english = !english;
+                unsaved = !session_set_help_english(english);
+                skip = 0;
+                break;
+            }
+            if (key == KEY_LEFT || key == KEY_RIGHT) {
+                tab = (tab + total + (key == KEY_LEFT ? -1 : 1)) % total;
+                if (pack) pack = help_load(pack, tab ? tab+2 : first, tabs[tab].lines);
+                skip = 0;
+                break;
+            }
+            if (key == KEY_HOME) skip = 0;
+            else if (key == KEY_END) skip = count;
+            else if (key == KEY_UP) skip--;
+            else if (key == KEY_DOWN) skip++;
+            else if (key == KEY_PAGEUP) skip -= room;
+            else if (key == KEY_PAGEDOWN) skip += room;
+            if (skip > count-room) skip = count-room;
+            if (skip < 0) skip = 0;
+        } while (skip == previous);
     }
-    term_clear();
 }
 
 void fm_editor_help(void) {
-    unsigned disabled = 0;
-    const char *ext = strrchr(recent, '.');
-    if (!*recent || card_changed()) disabled = PROMPT_LIST | PROMPT_RUN;
-#ifdef PC_RUBY
-    else if (!ext || (strcasecmp(ext, ".rb") && strcasecmp(ext, ".rbw"))) disabled = PROMPT_RUN;
-#else
-    else if (!ext || strcasecmp(ext, ".lua")) disabled = PROMPT_RUN;
-#endif
-    show_help(EDITOR, disabled);
+    show_help("Editor", editor_lines, 0);
 }
 
 void fm_line_help(unsigned disabled) {
-    show_help(PROMPT, disabled);
+    show_help("Prompt", prompt_lines, disabled);
 }

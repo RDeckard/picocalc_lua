@@ -1,4 +1,10 @@
 #include "session.h"
+#ifndef PC_STORAGE_TEST
+#include "hardware/watchdog.h"
+#include "pico/binary_info.h"
+// Only images offering this protocol opt in during UF2 packaging.
+bi_decl(bi_program_feature("PCLANG1"));
+#endif
 #include "internal.h"
 #include "standby_io.h"
 extern void keyboard_lcd_restore(unsigned level);
@@ -37,6 +43,60 @@ static bool record_io(bool out,const char *name,void *data, unsigned size) {
     }
     return lfs_file_close(FS,&f)==0 && ok;
 }
+// Preserve the original CRC-protected explicit values (FR=0, EN=1).
+// The menu can update an inherited choice, never one made with L in F1.
+#define HELP_PREF "/help"
+enum { CHOSEN_FR, CHOSEN_EN, INHERITED_FR, INHERITED_EN };
+static uint32_t help_language;
+
+static bool store_language(uint32_t value) {
+    uint32_t back;
+    if (help_language == value) return true;
+    if (!internal_ready() || !record_io(true, TEMP, &value, sizeof value) ||
+        !record_io(false, TEMP, &back, sizeof back) || back != value ||
+        lfs_rename(FS, TEMP, HELP_PREF)) return false;
+    help_language = value;
+    return true;
+}
+
+static void init_help(void) {
+    uint32_t hint = 0;
+#ifndef PC_STORAGE_TEST
+    // Consume this one-shot message even if A: is unavailable. Leave the
+    // resident command and all scratch words belonging to other protocols alone.
+    if (watchdog_hw->scratch[1] == 0x50434c31u) {
+        hint = watchdog_hw->scratch[2];
+        watchdog_hw->scratch[1] = 0;
+        watchdog_hw->scratch[2] = 0;
+    }
+#endif
+    help_language = INHERITED_EN;
+    if (internal_ready()) {
+        uint32_t value;
+        if (record_io(false, HELP_PREF, &value, sizeof value)) {
+            if (value > INHERITED_EN) return;
+            help_language = value;
+            if (value == CHOSEN_FR || value == CHOSEN_EN) return;
+        } else {
+            // A read failure is not permission to replace a user's choice.
+            struct lfs_info st;
+            if (lfs_stat(FS, HELP_PREF, &st) != LFS_ERR_NOENT) return;
+        }
+    }
+    if (hint == 0x4c316672u || hint == 0x4c31656eu) {
+        uint32_t value = hint == 0x4c316672u ? INHERITED_FR : INHERITED_EN;
+        if (!store_language(value)) help_language = value; // Current session only.
+    }
+}
+
+bool session_help_english(void) {
+    return help_language == CHOSEN_EN || help_language == INHERITED_EN;
+}
+
+bool session_set_help_english(bool english) {
+    return store_language(english ? CHOSEN_EN : CHOSEN_FR);
+}
+
 static bool setting_io(bool out,const char *name,Settings *data) {
     return record_io(out,name,data,sizeof *data) && data->version==1 &&
            data->delay<=86400 && data->lines<2;
@@ -84,6 +144,7 @@ void session_begin(void) {
     lines=saved=protected=false;
     save_editor=NULL;
     bool available=internal_begin();
+    init_help();
     init_light();
     if (!available) {
         puts("A: unavailable. Use the SD card.");

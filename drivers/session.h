@@ -10,6 +10,8 @@ bool session_save(bool shutdown);
 bool session_preferences_saved(void);
 void session_idle(void);
 bool session_available(void);
+bool session_help_english(void);
+bool session_set_help_english(bool english);
 unsigned session_visible_lcd(void);
 bool session_setting(unsigned seconds);
 bool session_lines(bool enabled);

@@ -10,6 +10,7 @@ Run these tools from the repository root on the build machine. The simulator tes
 
 - `tools/browser/check.sh` exercises the File Manager with simulated internal storage and FAT volumes for both modules.
 - `tools/buttons/check.sh` checks key presses, holds and releases.
+- `python3 tools/browser/idle.py build-pico/picolua.elf` checks arrow keys and Esc after idle time and I2C timeouts in prompt help. It uses pyelftools and Unicorn. Repeat with `build-pico2_w/picolua.elf`.
 
 ## botwarz
 

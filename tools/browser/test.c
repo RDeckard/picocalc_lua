@@ -14,6 +14,10 @@ bool session_available(void) { return internal_ready(); }
 #include "drivers/term.h"
 #include "diskio.h"
 
+bool term_help_active;
+static bool english = true;
+bool session_help_english(void) { return english; }
+bool session_set_help_english(bool value) { english = value; return true; }
 static FATFS fs;
 WORD fs_mount_id(void) { return fs.id; }
 static bool fail_write;
@@ -202,6 +206,14 @@ static void play(const Step *steps, const char *file) {
 #define KEY(k) {KEY_##k, NULL}
 #define TYPE(k) {k, NULL}
 
+#ifdef PC_RUBY
+#define LANG "Ruby"
+#define INPUT_LINE "@13 name = gets"
+#else
+#define LANG "Lua"
+#define INPUT_LINE "@12 local name = term.read"
+#endif
+
 int main(void) {
     for (size_t i = 0; i < sizeof data; ++i) data[i] = i % 251;
     format();
@@ -268,7 +280,8 @@ int main(void) {
     create("demo.run", sizeof data);
     create("read.txt", 0);
     height = 25;
-    PLAY("!/demo.run", KEY(F1), {KEY_ESC, "@2 File Manager"}, KEY(F3),
+    PLAY("!/demo.run", KEY(F1), {KEY_RIGHT, "@2 File Manager"}, {KEY_LEFT, "@2 " LANG},
+         {KEY_ESC, "@2 File Manager"}, KEY(F3),
          {' ', "@1 first"}, {KEY_ESC, "@1 aaaaa"}, {KEY_F5, "demo.run"}, {KEY_SPACE, "@24 Press any key to return to FM"}, {KEY_ESC, "demo.run"});
     PLAY(NULL, KEY(END), KEY(F5), {'l', "Select a script"}, {KEY_ESC, "@1 (empty file)"},
          {'?', "read.txt"}, {KEY_ESC, "@2 File Manager"}, {KEY_ESC, "read.txt"});
@@ -395,8 +408,8 @@ int main(void) {
     fm_remember("demo.run");
     fm_prepare_prompt(script);
     assert(!disabled && card_changed && !card_changed());
-    next = (Step[]){{KEY_RIGHT, "@12 /demo.run"}, {KEY_RIGHT, "@2 File Manager"},
-                    {KEY_LEFT, "@2 Editor"}, {KEY_LEFT, "@2 File Manager"},
+    next = (Step[]){{KEY_RIGHT, "@12 /demo.run"}, {KEY_RIGHT, "@2 " LANG},
+                    {KEY_LEFT, "@2 Pixels"}, {KEY_LEFT, "@2 " LANG},
                     {KEY_ESC, "@2 Prompt"}, {0, NULL}};
     fm_prompt(1, script, edit, run);
     assert(!next->key);
@@ -508,21 +521,19 @@ int main(void) {
     check_file("~FM00.TMP");
     puts("PASS A:/B: copies, hot removal, idle notices, fresh confirmations and recovery messages");
 
-    // All six topics work from the editor, even with no SD card.
+    // One context tab plus three common tabs, even without a card.
     removed = true;
     fm_remember(NULL);
     width = 53;
     height = 40;
-#ifdef PC_RUBY
-    #define LANG "Ruby"
-#else
-    #define LANG "Lua"
-#endif
-    next = (Step[]){{KEY_RIGHT, "@2 Editor"}, {KEY_RIGHT, "@2 " LANG},
-        {KEY_RIGHT, "@2 Pixels"}, {KEY_RIGHT, "@2 Standby"},
-        GREY(PROMPT_LIST | PROMPT_RUN), {KEY_HOME, "@14 bootloader"}, {KEY_RIGHT, "@12 (none)"},
-        {KEY_RIGHT, "@2 File Manager"}, {KEY_ESC, "@2 Editor"}, {0, NULL}};
+    next = (Step[]){{KEY_RIGHT, "@2 Editor"}, {KEY_UP, "@2 " LANG},
+        {KEY_RIGHT, INPUT_LINE}, {KEY_RIGHT, "@2 Pixels"}, {KEY_RIGHT, "@2 Standby"},
+        {KEY_ESC, "@2 Editor"}, {0, NULL}};
     fm_editor_help();
+    assert(!next->key);
+    next = (Step[]){GREY(PROMPT_LIST | PROMPT_RUN), {KEY_HOME, "@14 bootloader"},
+        {KEY_ESC, "@12 (none)"}, {0, NULL}};
+    fm_line_help(PROMPT_LIST | PROMPT_RUN);
     assert(!next->key);
     fm_remember("A:/card.run");
     next = (Step[]){GREY(PROMPT_RUN), {KEY_ESC, "@12 A:/card.run"}, {0, NULL}};
@@ -543,7 +554,43 @@ int main(void) {
     next = (Step[]){KEY(RIGHT), KEY(END), KEY(DOWN), KEY(LEFT), {KEY_ESC, "@2 Editor"}, {0, NULL}};
     fm_editor_help();
     assert(!next->key);
-    puts("PASS F1: prompt, editor and FM context, 6 topics, last file, grey keys, scroll and no SD");
+    puts("PASS F1: prompt, editor and FM context, 4 tabs, last file, grey keys, scroll and no SD");
+    // Put the actual optional translation on the FAT card.
+    removed = false;
+    format();
+    width = 53;
+    height = 40;
+    FILE *source = fopen("help/i18n.fr.txt", "rb");
+    assert(source);
+    FIL pack;
+    const char *path = "B:/PicoLua/i18n.fr.txt";
+    assert(f_mkdir("B:/PicoLua") == FR_OK);
+    assert(f_open(&pack, path, FA_WRITE | FA_CREATE_NEW) == FR_OK);
+    size_t n;
+    UINT written;
+    while ((n = fread(data, 1, sizeof data, source))) {
+        assert(f_write(&pack, data, n, &written) == FR_OK && n == written);
+    }
+    assert(!ferror(source) && !fclose(source) && f_close(&pack) == FR_OK);
+    fm_remember(NULL);
+    next = (Step[]){GREY(PROMPT_LIST | PROMPT_RUN), {'L', "@0 L FR"},
+        GREY(PROMPT_LIST | PROMPT_RUN), {KEY_DOWN, "@0 L EN"},
+        {KEY_RIGHT, "@12 (aucun)"}, {KEY_RIGHT, "@11 Saisie au clavier"},
+        {KEY_RIGHT, "@13 Touches de jeu"}, {'l', "@2 Veille"},
+        {KEY_ESC, "@2 Standby"}, {0, NULL}};
+    fm_line_help(PROMPT_LIST | PROMPT_RUN);
+    assert(!next->key && english && !term_help_active);
+    next = (Step[]){{'L', "@0 L FR"}, {KEY_ESC, "@4 Enregistrer le fichier"}, {0, NULL}};
+    fm_editor_help();
+    assert(!next->key && !english && !term_help_active);
+    // A clipped first page cannot replace the built-in reference.
+    assert(f_open(&pack, path, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK);
+    assert(f_write(&pack, "PicoLua help 1 fr", 17, &written) == FR_OK && written == 17);
+    assert(f_close(&pack) == FR_OK);
+    next = (Step[]){{KEY_ESC, "@3 Help at any time"}, {0, NULL}};
+    fm_line_help(0);
+    assert(!next->key && !term_help_active);
+    puts("PASS SD help: FAT long name, context, fallback, examples, grey shortcuts and language choice");
     puts("PASS prompt keys: no file, script, text, deletion, removal and remount");
     puts("PASS FM: navigation, help, run, list, edit, mkdir, rename, delete, copy, recovery, full card");
 }
