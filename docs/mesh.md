@@ -12,7 +12,7 @@ The MeshCore client connects your PicoCalc to a MeshCore companion radio node ov
   - [Sending Channel Messages](#sending-channel-messages)
   - [Emoji Shortcodes](#emoji-shortcodes)
   - [Authentication](#authentication)
-- [Debug Mode](#debug-mode)
+- [Verbose output](#verbose-output)
 - [Session Logging](#session-logging)
 - [Screen Layout](#screen-layout)
 - [Commands Reference](#commands-reference)
@@ -28,26 +28,18 @@ The MeshCore client connects your PicoCalc to a MeshCore companion radio node ov
 ### Prerequisites
 
 - A MeshCore-compatible radio node (e.g., T-Beam, Heltec, RAK) running the MeshCore companion firmware with TCP server enabled
-- Wi-Fi connection between the PicoCalc and the radio node (the node typically runs an AP at `192.168.4.1`)
+- A Wi-Fi build with the [shell and applications](Getting%20Started.md#files-on-the-sd-card) on the SD card
+- A [Wi-Fi connection](wifi.md#from-the-shell) to the same network as the radio
 
 ### Launching the Client
 
-From the PicoCalc shell:
+From the PicoCalc shell, supply your companion node’s IP address and TCP port. For example, for a node at `192.168.4.1` listening on port `5000`, run the following command.
 
 ```
-mesh                                    -- connects to 192.168.4.1:5555 (defaults)
-mesh 192.168.4.1 5555                   -- explicit host and port
-mesh 10.0.0.50 5555                     -- connect to a node on your LAN
-mesh -d 192.168.4.1 5555               -- connect with debug packet logging
-mesh 192.168.4.1 5555 session.log       -- log all output to a file
-mesh -d 192.168.4.1 5555 session.log    -- debug mode with logging
+mesh 192.168.4.1 5000
 ```
 
-Or from Lua directly:
-
-```lua
-dofile("lua/apps/mesh/main.lua")
-```
+Use `mesh -v 192.168.4.1 5000` for verbose output. Without an address or port the client uses the defaults in [main.lua](../sd_files/lua/apps/mesh/main.lua).
 
 The client will auto-connect on launch and display the node name once the handshake completes.
 
@@ -57,12 +49,11 @@ The client will auto-connect on launch and display the node name once the handsh
 
 ### Connecting to a Node
 
-The client connects automatically on launch. If the connection drops or you need to reconnect:
+Use `/disconnect` before switching to a different node. After a drop, `/connect` reuses the current settings.
 
 ```
-/connect                      -- reconnect with current settings
-/connect 192.168.4.1 5555     -- connect to a different node
-/disconnect                   -- disconnect from the node
+/disconnect
+/connect 192.168.4.1 5000
 ```
 
 ### Browsing Contacts
@@ -84,46 +75,13 @@ Contacts show a type indicator: `[C]` for companion/chat nodes, `[R]` for repeat
 
 ### Sending Direct Messages
 
-There are three ways to send a direct message:
+Choose a recipient in `/contacts` or type `/target Steve` or `/target 3`. The first partial name match wins. Check the **To** line before typing a message.
 
-**1. Select a target, then type freely:**
-
-```
-/contacts              -- browse and press Enter on a contact
-hello there!           -- sends as DM to selected contact
-how are you?           -- subsequent messages also go to that contact
-```
-
-**2. Use the /target command:**
-
-```
-/target Steve          -- set DM target by name (partial match works)
-/target 3              -- set DM target by contact number
-hi Steve!              -- sends as DM
-```
-
-**3. Use the /msg command for one-off messages:**
-
-```
-/msg Steve hello!      -- send DM without changing your default target
-/msg 3 hello!          -- by contact number
-```
+Use `/msg Steve hello!` or `/msg 3 hello!` for a single message without changing your default recipient.
 
 ### Sending Channel Messages
 
-MeshCore supports broadcast channel messages (like group chat):
-
-```
-/ch 0 hello everyone!  -- send message on channel 0
-/ch 1 testing          -- send on channel 1
-```
-
-To change your default channel (used when no DM target is set):
-
-```
-/ch 2                  -- switch to channel 2
-hello!                 -- now sends on channel 2
-```
+Use `/ch 0 hello everyone!` to send to channel 0, even with a direct-message target selected. `/ch 2` sets the default channel for messages typed without a command. An active direct-message target still takes precedence.
 
 After sending a channel message, you'll see `sent` confirmation. If repeaters forward the message, you'll see `heard 1 repeat`, `heard 2 repeats`, etc.
 
@@ -136,9 +94,9 @@ The PicoCalc terminal cannot display graphical emoji, so the client automaticall
 **Outgoing messages**: You can type shortcodes and they will be converted to real emoji before sending. Recipients on mobile apps will see the graphical emoji.
 
 ```
-hello :thumbsup:       -- sends with a real thumbs-up emoji
-great news :tada:      -- sends with a party popper emoji
-:fire: nice work       -- sends with a fire emoji
+hello :thumbsup:
+great news :tada:
+:fire: nice work
 ```
 
 Common shortcodes:
@@ -156,53 +114,25 @@ Common shortcodes:
 | `:sunglasses:` | sunglasses | `:wink:` | wink |
 | `:clap:` | clap | `:muscle:` | flexed bicep |
 
-Unrecognized 4-byte emoji appear as `[?]`. The full list of supported shortcodes is in `lua/modules/mesh/emoji.lua`.
+Unrecognized 4-byte emoji appear as `[?]`. The full list of supported shortcodes is in [emoji.lua](../sd_files/lua/apps/mesh/emoji.lua).
 
 ### Authentication
 
-Some nodes require login for full access:
+If your node requires a login, use `/login <password>`. The client shows the permission level when the login succeeds. Use `/logout` to sign out.
 
-```
-/login mypassword      -- authenticate with the node
-/logout                -- deauthenticate
-```
+## Verbose output
 
-A successful login shows the granted permission level.
-
----
-
-## Debug Mode
-
-Launch with the `-d` flag to enable debug packet logging:
-
-```
-mesh -d
-mesh -d 192.168.4.1 5555
-```
-
-In debug mode:
-
-- **All received packets** are printed with their type name and full hex dump, e.g. `[SELF_INFO] (58B): 01 03 00 ...`
-- **Push notifications** are parsed into readable form: advertisements, path updates, telemetry, trace data, status responses, etc.
-- **New node advertisements** are always displayed regardless of debug mode.
-- **Unknown packets** are only shown in debug mode with their type code and hex dump.
-
-Debug mode is useful for troubleshooting connectivity issues or investigating unknown protocol responses.
-
----
+Use `-v` before the address to show additional events such as path updates, radio packets and channel information on screen.
 
 ## Session Logging
 
-Add a filename after the port to log all output to a file:
+Add a filename after the port to append messages and packet information to `/lua/var/log/` on the SD card.
 
 ```
-mesh 192.168.4.1 5555 session.log
-mesh -d 192.168.4.1 5555 debug.log
+mesh 192.168.4.1 5000 session.log
 ```
 
-The log file is written to `lua/var/log/<filename>` in append mode. All messages displayed on screen (chat messages, system messages, errors, debug output) are written to the log. When used with `-d`, the log captures all debug packet hex dumps as well.
-
----
+The log includes received packet details even without `-v`. Keep it private if the session contains personal messages.
 
 ## Screen Layout
 
@@ -212,7 +142,7 @@ The log file is written to `lua/var/log/<filename>` in append mode. All messages
 | To: Steve | Mem: 180K                                 |  <- Row 2: Target/Channel
 |                                                       |
 | *** PicoCalc MeshCore Client                          |
-| *** Connected to 192.168.4.1:5555                     |
+| *** Connected to 192.168.4.1:5000                     |
 | *** Node: MyNode                                      |
 | *** 12 contacts loaded.                               |
 | [Steve] hey, how's it going?                          |  <- Incoming DM
@@ -249,6 +179,9 @@ The log file is written to `lua/var/log/<filename>` in append mode. All messages
 | `/battery` | Request battery status from the node |
 | `/sync` | Manually fetch any pending messages |
 | `/clear` | Clear the message buffer |
+| `/tz [hours]` | Show or set the UTC offset |
+| `/buffer [on\|off]` | Control the display buffer for screenshots |
+| `/export <filename>` | Write contacts to CSV under `/lua/var/`. Choose an unused name. |
 | `/help [command]` | Show available commands or help for a specific command |
 
 ---
@@ -315,22 +248,6 @@ The client syncs its clock from the node's device time response, with a fallback
 
 ## Tips and Best Practices
 
-1. **Connect to Wi-Fi first** - Ensure your PicoCalc is connected to the radio node's Wi-Fi network before launching the mesh client. Most MeshCore nodes run an AP at `192.168.4.1`.
+The status bar shows the radio node’s battery voltage and the PicoCalc’s free memory. Use `/clear` to release the message buffer. The client keeps up to 40 messages and 200 contacts and stops adding contacts when less than 16 KiB remains free. Verbose output or a log file uses about 8 KiB more.
 
-2. **Use /contacts to select targets** - The contact browser is the easiest way to pick a DM recipient. Partial name matching with `/target` is also convenient.
-
-3. **Watch the battery** - The status bar shows your radio node's battery voltage. Keep an eye on it during extended use.
-
-4. **Message delivery** - After sending a DM, you'll see a `sent (waiting for ack)` message. When the recipient's node acknowledges receipt, you'll see `delivered`. Mesh delivery can take seconds to minutes depending on the network. Channel messages show `sent` and then `heard N repeat(s)` as repeaters forward the message.
-
-5. **Channel 0** - Channel 0 is the default broadcast channel on most MeshCore networks. Use it for general communication.
-
-6. **Memory** - The client keeps the last 40 messages and up to 200 contacts in memory. Free memory is shown in the status bar. If memory gets low, use `/clear` to free the message buffer. The client takes about 80 KB and each contact about 75 bytes, so a full list of 200 leaves around 70 KB free on an RP2350 board started fresh; `-v` or a log file takes about 8 KB more. Contacts are not added once less than 16 KB is free: the client then says how many on the node were left out and carries on with the ones it has.
-
-7. **Reconnecting** - If the connection drops (node reboots, Wi-Fi hiccup), use `/connect` to reconnect. The client will re-fetch contacts and pending messages automatically.
-
-8. **Login** - Some node features (like accessing certain contacts or sending messages through repeaters) may require authentication. Use `/login <password>` with the password configured on your node.
-
-9. **Emoji** - Type `:shortcode:` names in your messages to send emoji that display correctly on mobile apps. Incoming emoji are automatically converted to readable shortcode text.
-
-10. **Logging** - Use the log file option to capture a session for later review. Combine with `-d` for full protocol-level debugging: `mesh -d 192.168.4.1 5555 debug.log`.
+A direct message shows `sent (waiting for ack)` until the recipient’s node acknowledges it. `delivered` confirms that the acknowledgement arrived.

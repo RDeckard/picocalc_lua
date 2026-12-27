@@ -1,6 +1,15 @@
 # tools
 
-Test runners and helpers that work on the build machine, not on the PicoCalc. Nothing here goes onto the SD card or into the firmware.
+Run these tools from the repository root on the build machine. The simulator tests put scripts on a virtual card.
+
+## Preparing a firmware image
+
+[Build and package PicoLua](../README.md#build) with `tools/package_sd.py` for the SD menu. Keep the raw SDK output for the simulator.
+
+## File Manager and keyboard
+
+- `tools/browser/check.sh` exercises the File Manager with simulated internal storage and FAT volumes for both modules.
+- `tools/buttons/check.sh` checks key presses, holds and releases.
 
 ## botwarz
 

@@ -23,7 +23,8 @@ The PicoCalc's screen is 53 columns by 40 rows with the default font. The shell 
 - Text works: `print`, `term.write`, cursor positioning, clearing, the 16 terminal colours and the nearest of 216 for any other colour, the line editor with its history and Tab completion, `term.read`, the editor and the pager.
 - Graphics drawn with `draw` are not sent. A game shows on the serial console only the text it writes.
 - A serial port has no key release, so each character arrives as a key pressed and released at once. Programs that test whether a key is held down (`keys.getState`) do not see serial keys.
-- The console carries text only. It is not a way to transfer files.
+- Use the PicoCalc keyboard at `lua>` for [`standby`, `poweroff` and `bootloader`](Getting%20Started.md#standby-and-power-off). The prompt rejects these commands over serial.
+- Use the SD card to transfer files.
 
 ## Keys
 
@@ -56,7 +57,7 @@ return {
 
 The startup messages printed before `/lua/main.lua` reads the settings go out at 115200 baud. When the settings change the speed, the screen is sent again at the new one.
 
-From Lua, `sys.serial()` gives whether the console is on and its speed, and `sys.serial(on, baud)` sets them; see [API.md](API.md).
+Call [`sys.serial()`](API.md#serialon-baud) to check the current state and speed, or `sys.serial(on, baud)` to change them.
 
 Text is drawn on the screen at about 19,000 characters a second, and at 115200 baud the port carries 11,520. A program that prints a great deal therefore takes about twice as long as it would with the console off, whether or not anything is connected to the port.
 

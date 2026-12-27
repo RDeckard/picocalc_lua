@@ -22,6 +22,7 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 	- [`setClock(speed)`](#setclockspeed)
 	- [`repeatTimer(interval, callback)`](#repeattimerinterval-callback)
 	- [`stopTimer()`](#stoptimer)
+	- [`serial([on], [baud])`](#serialon-baud)
 - [Game buttons](#game-buttons)
 - [`keys` - Keyboard handling functions](#keys---keyboard-handling-functions)
 	- [`poll()`](#poll)
@@ -89,15 +90,17 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 	- [`enableBuffer(mode)`](#enablebuffermode)
 	- [`blitBuffer()`](#blitbuffer)
 	- [`getBufferMode()`](#getbuffermode)
+	- [`screenshot(filename)`](#screenshotfilename)
+	- [`showBMP(filename, [x], [y])`](#showbmpfilename-x-y)
 	- [`loadBMPSprites(filename, [width], [height], [mask])`](#loadbmpspritesfilename-width-height-mask)
 	- [`loadSprites(filename)`](#loadspritesfilename)
 	- [`newSprites([width], [height], [count], [mask])`](#newspriteswidth-height-count-mask)
 	- [`Spritesheet:blit(x, y, [id], [flip])`](#spritesheetblitx-y-id-flip)
 	- [`Spritesheet:getSize()`](#spritesheetgetsize)
 	- [`Spritesheet:getPixel(x, y, [id])`](#spritesheetgetpixelx-y-id)
-	- [`Spritesheet:setPixel(x, y, [id])`](#spritesheetsetpixelx-y-id)
+	- [`Spritesheet:setPixel(x, y, color, [id])`](#spritesheetsetpixelx-y-color-id)
 	- [`Spritesheet:getMask()`](#spritesheetgetmask)
-	- [`Spritesheet:setMask()`](#spritesheetsetmask)
+	- [`Spritesheet:setMask(mask)`](#spritesheetsetmaskmask)
 	- [`Spritesheet:save(filename)`](#spritesheetsavefilename)
 	- [Constants](#constants-1)
 - [`colors` - Color functions and constants](#colors---color-functions-and-constants)
@@ -144,7 +147,7 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 	- [`udp()`](#udp)
 	- [`tls()`](#tls)
 	- [`dns.resolve(hostname)`](#dnsresolvehostname)
-    - [`ping(hostname, timeout)`](#ping)
+	- [`ping(host, [timeout])`](#pinghost-timeout)
 	- [`Socket:connect(host, port, [timeout])`](#socketconnecthost-port-timeout)
 	- [`Socket:send(data)`](#socketsenddata)
 	- [`Socket:receive([size], [timeout])`](#socketreceivesize-timeout)
@@ -159,7 +162,7 @@ This API has been in part influenced by the [CC:Tweaked](https://tweaked.cc/) AP
 	- [`Socket:receivefrom([size], [timeout])`](#socketreceivefromsize-timeout)
 	- [TLS Socket Methods](#tls-socket-methods)
 	- [Constants](#constants-5)
-- [`http` - HTTP client (Lua library)](#http---http-client-lua-library)
+- [`http` - HTTP client (Lua library)](#http---http-client)
 	- [`http.request(url, [options])`](#httprequesturl-options)
 	- [`http.get(url, [options])`](#httpgeturl-options)
 	- [`http.post(url, body, [content_type], [options])`](#httpposturl-body-content_type-options)
@@ -201,7 +204,7 @@ Whether the board has Wi-Fi support
 **Type:** `boolean`
 
 ## `version`
-The firmware's version (e.g., `"v0.8.0"`), or `"unknown"` for a build made outside a git checkout
+The version embedded at build time. [version.cmake](../version.cmake) uses `git describe` in a checkout or its fallback version in a source archive. Use the same string when [packaging for SD](../README.md#build).
 
 **Type:** `string`
 
@@ -238,10 +241,10 @@ The timer skips running scripts, including `keys.wait()` and `term.read()`. See 
 Resets the Pico
 
 ## `bootsel()`
-Resets the Pico in BOOTSEL mode
+Restarts the Pico in USB BOOTSEL mode. Use [`sys.bootloader()`](#bootloader) for the SD menu.
 
 ## `bootloader()`
-Call `sys.bootloader()` to open the SD menu once. A compatible PicoCalc bootloader must already be installed. Keep the SD card with `BOOT2040.UF2` (Pico 1) or `BOOT2350.UF2` (Pico 2 W) in the slot.
+Call `sys.bootloader()` to open the SD menu once. A compatible PicoCalc bootloader must already be installed. Keep the [matching FAT card](../README.md#install) inserted through the restart. The bootloader cannot read exFAT.
 
 PicoLua saves a pending editor draft on A: even when called from F5, synchronizes open files and checks the menu file. On success the Pico restarts and variables are lost. A save, menu or BIOS handoff error raises a Lua error without restarting. Use `pcall(sys.bootloader)` to handle it in a script.
 
@@ -340,12 +343,12 @@ Results stay the same until the next update. The functions leave events in the `
 # `keys` - Keyboard handling functions
 
 ## `poll()`
-Returns latest keyboard event without blocking, clearing it from the queue
+Returns the next queued keyboard event without blocking and removes it. Check the first result against `keys.states.idle` to detect an empty queue.
 
 **Returns**
 1. `number` - One of `keys.states`
 2. `number` - Bitfield maskable by `keys.modifiers`
-3. `string` - Key code or character, 0 if no key was pressed
+3. `string` - One-byte string containing the key code or character
 
 ## `peek()`
 Same as `poll()` but does not clear it from the queue
@@ -353,7 +356,7 @@ Same as `poll()` but does not clear it from the queue
 **Returns**
 1. `number` - One of `keys.states`
 2. `number` - Bitfield maskable by `keys.modifiers`
-3. `string` - Key code or character, 0 if no key was pressed
+3. `string` - One-byte string containing the key code or character
 
 ## `wait([nomod], [onlypressed])`
 Waits for the next key event that matches the filters. Releasing Brk interrupts a script blocked in `keys.wait()`.
@@ -437,16 +440,14 @@ Checks if a character is an ASCII printable character
 
 # `fs` - Filesystem
 
-Use `A:/` for internal files and `B:/` or no prefix for the SD card. Paths and file names are UTF-8, like Lua strings. The SD card can be taken
-out and put back at any time: it is mounted again by the next call that needs
-it, and files left open across the swap have to be opened again.
+Use `A:/` for internal files and `B:/` or no prefix for the SD card. Paths and file names are UTF-8, like Lua strings. Close files before removing a card. The next call that needs a card remounts it. Reopen files after a swap.
 
 ## `open(path, mode)`
 Opens a file for usage
 
 **Parameters**
 1. `path : string` - Path to the file
-2. `mode : string` - Same modes as standard libc `fopen()`
+2. `mode : string` - Use `r` (default), `r+`, `w`, `w+`, `a`, `a+`, `wx` or `w+x`. Modes `w` and `w+` truncate an existing file. Use `wx` or `w+x` to require a new name.
 
 **Returns**
 1. `FileHandle` - Object for file operations, throws error if unable to open
@@ -526,7 +527,7 @@ Deletes the specified path from disk
 1. `path : string` - Path to be deleted
 
 ## `move(source, target)`
-Moves a path to another, can be used to rename files
+Renames or moves a file or directory on the same drive. To transfer a file between A: and B:, use [`fs.copy`](#copysource-target).
 
 **Parameters**
 1. `source : string` - Path to be moved
@@ -543,11 +544,11 @@ Copies a file to another, does not work on directories. Raises an error if the t
 Gets the available disk space
 
 **Parameters**
-1. `path : string` - Path to be checked, if ommitted uses "" for the root folder
+1. `path : string` - Path on the drive to check. The default is the SD card. Use `"A:/"` for internal storage.
 
 **Returns**
-1. `number` - The available free space in clusters
-2. `number` - The total disk size in clusters
+1. `number` - Free space in KiB
+2. `number` - Total volume size in KiB
 
 ## `FileHandle:read([size])`
 Reads an amount of bytes from an open file
@@ -559,7 +560,7 @@ Reads an amount of bytes from an open file
 1. `string | nil` - The bytes read from the file, nil if none available (end of file)
 
 ## `FileHandle:readAll()`
-Reads the entire open file into a string
+Reads from the current file position to the end of the file into a string
 
 **Returns**
 1. `string | nil` - The file contents, nil if nothing available to read
@@ -614,7 +615,7 @@ Closes an open file
 # `term` - Text terminal functions
 
 ## `getCursorPos()`
-Gets the current terminal cursor position
+Gets the zero-based cursor position. Add 1 to both results before passing them to [`setCursorPos`](#setcursorposx-y).
 
 **Returns**
 1. `number` - The horizontal cursor position in characters
@@ -640,7 +641,7 @@ Sets the terminal cursor blinking
 1. `blink : boolean` - Whether or not the cursor blink should be active
 
 ## `redraw()`
-Repaints the whole terminal from its shadow copy of the screen. The panel cannot be read back, so this is how a screen drawn in direct mode is reproduced inside a freshly enabled framebuffer, for example before [`draw.screenshot`](#draw---drawing-functions) is called
+Repaints the whole terminal from its shadow copy of the screen. The panel cannot be read back, so this is how a screen drawn in direct mode is reproduced inside a freshly enabled framebuffer, for example before [`draw.screenshot`](#screenshotfilename) is called
 
 **Returns**
 1. `boolean` - `false` if the shadow is not available
@@ -692,10 +693,10 @@ Produces a prompt for user text entry which echoes to the screen, waiting until 
 1. `string` - The user's input
 
 ## `write(text)`
-Writes text to the terminal screen at the current cursor position with the current text colors, updating the cursor position to the end of the text. Unlike `print()`, does not automatically line break at the end
+Writes at the cursor with the current text colors. The cursor moves past the text without an extra newline. See [choosing between `print` and `term.write`](print-vs-term-write.md).
 
 **Parameters**
-1. `text : string` - The text to be written
+1. `text : string | number` - A string or number to display
 
 ## `blit(text, fg, bg)`
 Similar to `write(text)` but controlling the foreground and background colors per-character. In case the color strings are shorter than the text string, they will repeat back from the start
@@ -853,6 +854,12 @@ Gets the framebuffer mode currently active
 **Returns**
 1. `integer` - `0` for direct drawing, `1` for PSRAM, `2` for RAM, as passed to [`enableBuffer`](#enablebuffermode)
 
+## `screenshot(filename)`
+Saves the active framebuffer as a BMP file. Enable a [buffer](#enablebuffermode) before drawing. Returns `true` on success or `nil` and an error message on failure.
+
+## `showBMP(filename, [x], [y])`
+Displays a BMP file at the given pixel coordinates, starting at (0, 0) by default. Returns `true` on success or `nil` and an error message on failure.
+
 ## `loadBMPSprites(filename, [width], [height], [mask])`
 Load a bottom-up 24-bit or 32-bit BMP. The image width and height must each be a multiple of the corresponding sprite dimension. Sprites are numbered from the top left, across each row and then down.
 
@@ -914,13 +921,13 @@ Reads the color of a pixel in a sprite
 **Returns**
 1. `number` - The [`color`](#colors---color-functions-and-constants) of the pixel
 
-## `Spritesheet:setPixel(x, y, [id])`
+## `Spritesheet:setPixel(x, y, color, [id])`
 Writes the color of a pixel in a sprite
 
 **Parameters**
-1. `x : number` - The horizontal position of the pixel to read
-2. `y : number` - The vertical position of the pixel to read
-3. `mask : number` - The [`color`](#colors---color-functions-and-constants) to write onto the pixel
+1. `x : number` - The horizontal position of the pixel to change
+2. `y : number` - The vertical position of the pixel to change
+3. `color : number` - The [`color`](#colors---color-functions-and-constants) to write onto the pixel
 4. `id : number` - The index of the desired sprite within the spritesheet, defaults to 0
 
 ## `Spritesheet:getMask()`
@@ -929,14 +936,14 @@ Gets the mask color used for sprite transparency in a sheet
 **Returns**
 1. `number` - The [`color`](#colors---color-functions-and-constants) used as transparency
 
-## `Spritesheet:setMask()`
+## `Spritesheet:setMask(mask)`
 Sets the mask color used for sprite transparency in a sheet
 
 **Parameters**
 1. `mask : number` - The [`color`](#colors---color-functions-and-constants) to be used as transparency
 
 ## `Spritesheet:save(filename)`
-Saves a spritesheet from memory onto disk
+Saves the spritesheet to a file, replacing any existing file at that path
 
 **Parameters**
 1. `filename : string` - The path for the file to be saved on disk
@@ -965,7 +972,7 @@ Convert RGB values into a 16-bit color value
 1. `number` - The resulting 16-bit color value
 
 ## `toRGB(color)`
-Convert a 16-bit color vaalue into RGB values
+Convert a 16-bit color value into RGB values
 
 **Parameters**
 1. `color : number` - The input 16-bit color value
@@ -987,7 +994,7 @@ Convert HSV values into a 16-bit color value
 1. `number` - The resulting 16-bit color value
 
 ## `toHSV(color)`
-Convert a 16-bit color vaalue into HSV values
+Convert a 16-bit color value into HSV values
 
 **Parameters**
 1. `color : number` - The input 16-bit color value
@@ -1171,8 +1178,10 @@ Instrument objects have the following attributes which can be read and set:
 
 # `wifi` - Wi-Fi networking
 
+On Wi-Fi builds (`sys.hasWifi`), follow the [connection example](wifi.md#complete-example) or use the functions below.
+
 ## `init([country])`
-Initialize the Wi-Fi hardware. Must be called before any other Wi-Fi functions.
+Initialize the Wi-Fi hardware before scanning or connecting.
 
 The first call takes the network's memory, about 84 KB of which 64 KB must be in one piece, and keeps it until the device restarts. A session that never calls this has that memory for programs. After a lot of use there may be no piece that large left, and the call then fails; connecting at startup avoids that.
 
@@ -1182,6 +1191,9 @@ The first call takes the network's memory, about 84 KB of which 64 KB must be in
 **Returns**
 1. `boolean` - Whether initialization was successful
 2. `string` - The reason, when it failed for want of memory
+
+## `deinit()`
+This call raises an error. Use [`wifi.disconnect()`](#disconnect) to leave the network. The network memory stays allocated until restart.
 
 ## `isInitialized()`
 Check if Wi-Fi has been initialized
@@ -1203,7 +1215,7 @@ Perform a scan for available Wi-Fi networks
 2. `string` - Error message if scan failed
 
 ## `connect(ssid, password, [auth], [timeout])`
-Connect to a Wi-Fi network 
+Connect to a Wi-Fi network. For an open network, pass an empty password and `wifi.AUTH_OPEN`.
 
 **Parameters**
 1. `ssid : string` - The network name to connect to
@@ -1285,40 +1297,40 @@ The socket module provides TCP, UDP, and TLS network communication. Requires Wi-
 Create a new TCP socket
 
 **Returns**
-1. `Socket` - A new TCP socket object
+1. `Socket | nil` - A new TCP socket or nil on failure
 2. `string` - Error message if creation failed
 
 ## `udp()`
 Create a new UDP socket
 
 **Returns**
-1. `Socket` - A new UDP socket object
+1. `Socket | nil` - A new UDP socket or nil on failure
 2. `string` - Error message if creation failed
 
 ## `tls()`
 Create a new TLS socket for encrypted connections (e.g., HTTPS). Certificate verification is disabled.
 
 **Returns**
-1. `TLSSocket` - A new TLS socket object
+1. `TLSSocket | nil` - A new TLS socket or nil on failure
 2. `string` - Error message if creation failed
 
-## `ping(hostname|IP, timeout)`
-Send an ICMP echo request packet to host 
+## `ping(host, [timeout])`
+Send an ICMP echo request.
 
 **Parameters**
-1. `hostname|IP : string` - The hostname or IP to ping
-2. `timeout: int` - timeout in milliseconds 
+1. `host : string` - Hostname or IP address
+2. `timeout : integer` - Timeout in milliseconds, default 5000
 
 **Returns**
 1. `table | nil` - A table holding the ping state fields, or nil if socket creation failed
-   * `success : bool` - if a reply was recieved
+   * `success : bool` - whether a reply was received
    * `time : number` - milliseconds elapsed
    * `ttl : number` - time to live
    * `ip : string` - IP of host (after successful dns lookup)
 2. `string` - Error message if socket creation failed
 
 ## `dns.resolve(hostname)`
-Resolve a hostname to an IP address (doesn't currently support reverse loo-ups)
+Resolve a hostname to an IP address (doesn't currently support reverse lookups)
 
 **Parameters**
 1. `hostname : string` - The hostname to resolve
@@ -1503,7 +1515,7 @@ Check if the TLS connection is established
 
 # `http` - HTTP client
 
-The HTTP module is a Lua library that provides a simple HTTP/1.1 client built on top of the socket module. It supports both HTTP and HTTPS (via TLS sockets). Assuming you have an SD card with the expected directory structure and Lua files, load with `local http = require("lua/modules/http")`.
+The [SD library](../sd_files/lua/modules/http.lua) uses the socket module for HTTP and HTTPS. After the [bundled startup script](Getting%20Started.md#files-on-the-sd-card) sets the module path, use `local http = require("http")`. The [TLS socket](#tls) does not verify server certificates.
 
 ## `http.request(url, [options])`
 Perform an HTTP request
@@ -1527,7 +1539,7 @@ Perform an HTTP request
 
 **Example**
 ```lua
-local http = require("lua/modules/http")
+local http = require("http")
 
 local response, err = http.request("https://api.example.com/data")
 if response then
@@ -1562,14 +1574,14 @@ Same as `request()`
 
 **Example**
 ```lua
-local http = require("lua/modules/http")
+local http = require("http")
 
 -- Post form data
-local params = http.encode_params({username = "user", password = "pass"})
-local response = http.post("https://example.com/login", params)
+local params = http.encode_params({name = "PicoCalc", score = "42"})
+local response = http.post("https://example.com/scores", params)
 
 -- Post JSON
-local response = http.post("https://api.example.com/data",
+local json_response = http.post("https://api.example.com/data",
     '{"key": "value"}',
     "application/json")
 ```
