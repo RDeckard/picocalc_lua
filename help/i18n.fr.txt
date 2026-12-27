@@ -13,6 +13,9 @@ Touches grisées inactives
 @
 
 bootloader   Menu des OS sur SD
+Power   Éclairage de cet OS
+Alt+, assombrit. Alt+. rallume ou éclaircit.
+Alt+Space règle le clavier (éteint au démarrage).
 
 #Essai
 Esc, puis tape à l'invite
@@ -52,10 +55,11 @@ F3  L         Lire (Esc pour revenir)
 F4  E         Éditer un script ou du texte
 F5            Lancer le script enregistré
 N             Créer puis éditer
-R   F6        Renommer
-K   F7        Créer un dossier
+R             Renommer (ou F6)
+K             Créer un dossier (ou F7)
 Del           Supprimer fichier ou dossier vide
-Y / N         Confirmer / annuler
+Y Oui         Confirmer
+N Non ou Esc  Annuler (Enter annule aussi)
 Esc           Fermer, annuler, quitter FM
 
 #Copie sur SD
@@ -168,7 +172,7 @@ Veille après 60 s sans activité (0 la désactive)
 
 #Extinction
 F2 enregistre dans l'éditeur. Maintiens ON/OFF
-pour éteindre. Relâche à Powering off...
+pour éteindre. Relâche au message d'arrêt.
 Au démarrage, nouvelle session.
 
 #Brouillon
@@ -188,11 +192,11 @@ Pour éteindre sans sauver, attends puis tape X.
 Tape bootloader à l'invite locale.
 Dans un programme
 >sys.bootloader()
-Laisse la SD en place. Le Pico redémarre.
+Garde ta SD. Le Pico redémarre.
 Brouillons gardés sur A:, variables perdues.
-Si le menu ou la sauvegarde échoue, tu restes ici.
+Si ça échoue, tu restes ici.
 Ou maintiens F1 à l'allumage.
-Le menu copie tout A: sur SD,
+Après accord, le menu copie A: sur SD,
 brouillons et préférences compris.
 B: reste sur SD. Garde la même carte.
 
@@ -201,4 +205,132 @@ Alt+, descend à zéro ou à 16 selon le BIOS.
 Alt+. remonte. Au réveil, l'écran est visible.
 A: garde la dernière luminosité visible.
 Alt+Space éclaire le clavier. Il démarre éteint.
+[/]
+[messages]
+(empty file)|(fichier vide)
+(empty)|(vide)
+(modified)|(modifié)
+A hard error occurred in the low level disk I/O layer|Erreur de lecture ou écriture
+A: unavailable|A: indisponible
+A: unavailable. Use the SD card.|A: indisponible. Utilise la carte SD.
+Access denied due to prohibited access|Accès refusé
+Access denied due to prohibited access or directory full|Accès refusé ou dossier plein
+Already exists|Ce nom existe déjà
+Already exists - use F4 to edit|Nom pris. F4 pour modifier
+Any key: next page   Esc: back|Une touche pour la suite   Esc Retour
+B: SD unavailable|B: SD indisponible
+BIOS busy or unavailable|BIOS occupé ou indisponible
+Can't rename! Text is in|Renommage impossible. Texte dans
+Can't save! Card is full|Carte pleine. Enregistrement impossible
+Can't save! I/O error|Échec d'enregistrement
+Can't save! Path too long|Échec d'enregistrement. Chemin trop long
+Cancelled|Annulé
+Cannot discard draft|Impossible de supprimer le brouillon
+Cannot open B:/BOOT2040.UF2|Ouverture impossible de B:/BOOT2040.UF2
+Cannot open B:/BOOT2350.UF2|Ouverture impossible de B:/BOOT2350.UF2
+Cannot open folder|Ouverture impossible
+Cannot overwrite a folder|Impossible de remplacer un dossier
+Cannot read draft. Original preserved.|Brouillon illisible. Original préservé
+Cannot read folder|Lecture impossible
+Cannot save brightness on A:|Luminosité non enregistrée sur A:
+Cannot save preference|Réglage non enregistré
+Cannot verify file|Impossible de vérifier le fichier
+Check SD. F2: save as A:/name|Vérifie la SD. F2 pour sauver sous A:/nom
+Check previous save in|Vérifie la copie dans
+Check storage and retry.|Vérifie le stockage.
+Check the saved file|Vérifie le fichier enregistré
+Check your work.|Vérifie ton travail.
+Copied|Fichier copié
+Copied. Backup left in ~FM*.BAK|Copié. Ancienne version dans ~FM*.BAK
+Copy cancelled|Copie annulée
+Copy failed. Check partial file|Échec de copie. Vérifie le fichier incomplet
+Copy failed. Check ~FM*.BAK and ~FM*.TMP|Échec de copie. Vérifie ~FM*.BAK et ~FM*.TMP
+Copy failed. Check ~FM*.TMP|Échec de copie. Vérifie ~FM*.TMP
+Copying...|Copie en cours...
+Could not find the file|Fichier introuvable
+Could not find the path|Chemin introuvable
+Delete|Supprimer
+Delete cancelled|Suppression annulée
+Deleted|Suppression terminée
+Draft and file failed|Échec des deux copies
+Draft failed. F2 Save  Ctrl+S Save as|Échec brouillon. F2 Sauver  Ctrl+S Autre nom
+Draft not saved on A:|A: échec du brouillon
+Draft read error|Erreur de lecture du brouillon
+Draft saved in A:|Brouillon enregistré sur A:
+ESC to cancel|Esc pour annuler
+End - any key to return|Fin. Une touche pour revenir
+Esc  Return to work|Esc  Retour au travail
+Esc, then F2 saves to A:|Esc puis F2 pour A:
+Esc, then F2 saves to B:|Esc puis F2 pour B:
+Esc, then F2 to name it.|Esc puis F2 pour nommer
+F1 Help   Power for lights|F1 Help   Power pour l'éclairage
+F2Save XDrop Esc|F2Enr X Jeter Esc
+File changed. Use F2 to save as.|Fichier modifié. F2 pour changer de nom
+File write failed|Écriture impossible
+Folder created|Dossier créé
+Folder not empty or protected|Dossier non vide ou protégé
+Folder open in other pane|Dossier ouvert dans l'autre volet
+Invalid name|Nom invalide
+Invalid or unreadable BOOT2040.UF2|BOOT2040.UF2 invalide ou illisible
+Invalid or unreadable BOOT2350.UF2|BOOT2350.UF2 invalide ou illisible
+Keyboard unavailable|Clavier indisponible
+Leaving edits unsaved|Changements perdus
+Menu needs FAT. exFAT unsupported.|Le menu nécessite FAT. exFAT incompatible.
+Mkdir|Dossier
+Name conflicts with a FAT alias|Nom en conflit avec un alias FAT
+Name taken. Ctrl+S: choose another|Nom pris. Ctrl+S pour changer de nom
+Name taken. F2: choose another name|Nom pris. F2 pour changer de nom
+New file|Fichier
+No free temporary name|Aucun nom temporaire libre
+No recovery copy for this run|Aucun brouillon pour cet essai
+No shutdown reply|Aucune réponse du BIOS
+Not enough memory|Mémoire insuffisante
+Overwrite|Remplacer
+Path too long|Chemin trop long
+PicoCalc bootloader not detected|Bootloader du PicoCalc introuvable
+Power-off failed|Échec de l'extinction
+Powering off...|Extinction...
+Press a key to go on.|Appuie sur une touche pour continuer.
+Press any key to return to FM|Une touche pour revenir à FM
+Press any key...|Appuie sur une touche...
+Read failed|Lecture impossible
+Read-only file|Fichier en lecture seule
+Recovered draft. F2 Save|Brouillon récupéré. F2 pour enregistrer
+Rename|Renommer
+Renamed|Fichier renommé
+Restart after fault. Skipping main.rb|Redémarrage après erreur. main.rb ignoré
+SD card mounted|Carte SD disponible
+SD changed. Check both panes|Autre SD. Vérifie les deux volets
+SD changed. Check selection|Autre SD. Vérifie la sélection
+Same folder|Même dossier
+Save aborted|Enregistrement annulé
+Save as|Enregistrer sous
+Save before retrying.|Sauve avant de réessayer
+Save failed. Check storage.|Sauvegarde impossible. Vérifie le stockage.
+Saved. Draft still present.|Enregistré. Brouillon encore présent
+Screenshot unavailable|Capture indisponible
+Search|Chercher
+Select a file|Choisis un fichier
+Select a file or empty folder|Choisis un fichier ou un dossier vide
+Select a file to list|Choisis un fichier à lire
+Select a script or F4 on a text file|Choisis un script ou F4 sur un fichier texte
+Select a script to run|Choisis un script à lancer
+Short read|Lecture incomplète
+Shutdown in progress|Extinction en cours
+Standby failed|Échec de mise en veille
+Still powered on|Toujours allumé
+The card is full|Carte pleine
+The path name format is invalid|Chemin invalide
+The physical drive cannot work|Disque indisponible
+The physical drive is write protected|Disque protégé en écriture
+Unsaved  F2 Save+quit  X Discard  Esc Back|Modifié. F2 Sauve+quitte X Jette Esc Reste
+Unsaved F2Save XDrop Esc Back|Modifié. F2 Sauve X Jette Esc
+Use ESC/Arrows/Enter|Esc, flèches ou Enter
+Use the PicoCalc keyboard for power commands.|Utilise le clavier du PicoCalc pour cette commande.
+X  Turn off, lose edits|X  Éteindre sans sauver
+Y Yes   N No   Esc Cancel|Y Oui   N Non   Esc Annuler
+Y Yes  N No|Y Oui  N Non
+[No Name]|[Sans nom]
+bytes written to|octets écrits sur
+not enough memory|Mémoire insuffisante
 [/]

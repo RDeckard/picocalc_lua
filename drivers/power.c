@@ -1,4 +1,5 @@
 #include "power.h"
+#include "ui.h"
 #include "session.h"
 #include "shutdown.h"
 #include "keyboard.h"
@@ -18,7 +19,12 @@
 
 static volatile uint32_t pending;
 static uint32_t shown_at;
-static const char powering[] = "Powering off...";
+// Both cores are serialized by the power FIFO. While this overlay is
+// visible the interpreter cannot change language or replace its cache.
+static void notice(const char *title, const char *advice, const char *back, const char *off) {
+    lcd_power_notice(ui_text(title), advice ? ui_text(advice) : NULL,
+                     back ? ui_text(back) : NULL, off ? ui_text(off) : NULL);
+}
 
 void power_queue(uint32_t packet) { pending = packet; }
 
@@ -53,7 +59,7 @@ static bool discard_confirmed(void) {
         if (key < 0 || !code || state < KEY_STATE_PRESSED || state > KEY_STATE_LONG_HOLD) {
             tapped = empty = false;
             if (++failures == 3) {
-                lcd_power_notice("Keyboard unavailable", "Check your work.", "Save before retrying.", NULL);
+                notice("Keyboard unavailable", "Check your work.", "Save before retrying.", NULL);
                 standby_delay_ms(2200);
                 return false;
             }
@@ -89,7 +95,7 @@ static void failure_notice(void) {
     const char *fix=error!=SAVE_DRAFT ? "Check storage and retry." :
         drive=='A' ? "Esc, then F2 saves to A:" :
         drive=='B' ? "Esc, then F2 saves to B:" : "Esc, then F2 to name it.";
-    lcd_power_notice(why, fix, "Esc  Return to work", "X  Turn off, lose edits");
+    notice(why, fix, "Esc  Return to work", "X  Turn off, lose edits");
 }
 
 // A committed cut normally removes power before this returns. A missing
@@ -101,7 +107,7 @@ static void failed_cut(Shutdown result) {
         if (elapsed < 5100) standby_delay_ms(5100 - elapsed);
     }
     standby_restore();
-    lcd_power_notice(result == SD_UNKNOWN ? "No shutdown reply" : "Still powered on",
+    notice(result == SD_UNKNOWN ? "No shutdown reply" : "Still powered on",
                      "Check your work.", "Save before retrying.", NULL);
     standby_delay_ms(2200);
 }
@@ -129,7 +135,7 @@ static void finish_request(bool saved) {
         shutdown_finish(result);
         failure_notice();
         if (discard_confirmed()) {
-            lcd_power_notice(powering, "Leaving edits unsaved", NULL, NULL);
+            notice("Powering off...", "Leaving edits unsaved", NULL, NULL);
             standby_poweroff(); // single software request, even on a lost reply
             failed_cut(SD_STOPPED);
         }
@@ -156,7 +162,7 @@ static bool power_handle(uint32_t request) {
     if (request == FIFO_POWER_NOTICE) {
         keyboard_pause();
         if (!shutdown_requested()) return false;
-        if (!standby_dark()) lcd_power_notice(powering, NULL, NULL, NULL);
+        if (!standby_dark()) notice("Powering off...", NULL, NULL, NULL);
         shown_at = standby_ms();
         return true;
     }
@@ -212,7 +218,7 @@ bool power_request(bool off) {
     bool saved = session_save(off);
     if (shutdown_pending()) { shutdown_service(); return true; }
     if (!saved) {
-        if (off || !(session_error() & SAVE_DRAFT)) puts("Save failed. Check storage.");
+        if (off || !(session_error() & SAVE_DRAFT)) ui_puts("Save failed. Check storage.");
         if (off) return false;
     }
     bool cursor = term_get_blinking_cursor();
@@ -267,14 +273,14 @@ bool power_command(const char *line) {
 	bool menu = n == 10 && !memcmp(line, "bootloader", 10);
 	if (!off && !sleep && !menu) return false;
 	if (keyboard_serial_input()) {
-		puts("Use the PicoCalc keyboard for power commands.");
+		ui_puts("Use the PicoCalc keyboard for power commands.");
 		return true;
 	}
 	if (menu) {
-		puts(power_bootloader());
+		ui_puts(power_bootloader());
 		return true;
 	}
-	if (off) puts("Powering off...");
-	if (!power_request(off)) puts(off ? "Power-off failed" : "Standby failed");
+	if (off) ui_puts("Powering off...");
+	if (!power_request(off)) ui_puts(off ? "Power-off failed" : "Standby failed");
 	return true;
 }

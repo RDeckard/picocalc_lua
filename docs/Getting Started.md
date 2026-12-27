@@ -48,9 +48,9 @@ The shell’s [`update`](update-system.md) command defaults to upstream releases
 
 Press **F1** at the prompt, in Kilo or in the File Manager. The first tab covers the screen you opened help from. Press **→** for Lua examples, including how to read a line with `term.read()`. **Draw** and **Power** are always available too. Use **← / →** to switch tabs, **↑ / ↓** to scroll long pages and **Esc** to return. Help works without an SD card.
 
-For French help, copy [i18n.fr.txt](../help/i18n.fr.txt) to `B:/PicoLua/i18n.fr.txt`. Press **F1** and then **L**. **L FR** switches to French and **L EN** to English. An asterisk means PicoLua could not save the choice on A:. Menu names, keys, commands and code stay in English.
+For French help and interface messages, copy this release’s [i18n.fr.txt](../help/i18n.fr.txt) to `B:/PicoLua/i18n.fr.txt`. Press **F1** and then **L**. **L FR** switches to French and **L EN** to English. An asterisk means PicoLua could not save the choice on A:. Press **Esc** to see the new language in the editor, file manager and power warnings. Menu names, keys, commands, code and some technical diagnostics stay in English.
 
-Help starts in English by default. A compatible SD menu can set the initial language when you install PicoLua or switch back to it. Once you choose a language with **L**, your choice takes priority, even after switching OS. A restart, **Run** or an update keeps the current setting. If a translation is missing or unreadable, built-in English takes over until the French text is available again.
+Help starts in English by default. A compatible SD menu can set the initial language when you install PicoLua or switch back to it. Once you choose a language with **L**, your choice takes priority, even after switching OS. A restart, **Run** or an update keeps the current setting. If a translation is missing, unreadable or incompatible, that page or group of messages uses built-in English. Update the text file with the firmware to keep them in sync.
 
 Use **F2–F5** on an empty `lua>` line. The prompt remembers the last file opened or saved in Kilo or run from FM. Grey keys are unavailable.
 
@@ -84,9 +84,9 @@ Type `fm` or `browser` at the built-in `lua>` prompt. If you use the optional sh
 | Space | Show the next part of a long name. |
 | Esc | Dismiss a message, cancel the current action or leave FM. |
 
-Press **N** or **Esc** at a confirmation to keep the original. Replacing a file needs space for a second copy. Paths can be up to 255 bytes including the leading slash.
+Only **Y** confirms a deletion or replacement, including in French. **N**, **Esc** and **Enter** cancel. **O** has no effect. Replacing a file needs space for a second copy. Paths can be up to 255 bytes including the leading slash.
 
-If FM reports `~FM*.BAK` (previous file) or `~FM*.TMP` (new copy), check the destination folder. Use **F6** to rename the version you need.
+If FM reports `~FM*.BAK` (previous file) or `~FM*.TMP` (new copy), check the destination folder. Use **R** or **F6** to rename the version you need.
 
 Press **Esc** in Kilo to return to FM. If a save message is visible, the first Esc clears it.
 
@@ -100,7 +100,7 @@ At the built-in `lua>` prompt, type a command on the PicoCalc keyboard without p
 * `bootloader` opens the [SD menu](../README.md#install) once. Leave the card inserted. Restarting clears variables. Only a confirmed OS switch saves the outgoing internal drive to SD, including its draft and preferences. Use the same card to switch back. See [`sys.bootloader()`](API.md#bootloader) for use in a script.
 * `poweroff` turns it off. Save your work first. Holding ON/OFF also turns the device off.
 
-On a BIOS with coordinated shutdown, including RD4 and RD7, release **ON/OFF** as soon as `Powering off...` appears. In standby, hold briefly and release. The screen stays dark unless saving fails. If a save warning appears, press **Esc** to return to work and save your file. To **turn off and lose unsaved changes** at that warning, release all keys, wait half a second and tap **X**.
+On a BIOS with coordinated shutdown, including RD4 and RD7, release **ON/OFF** as soon as `Powering off...` or `Extinction...` appears. In standby, hold briefly and release. The screen stays dark unless saving fails. If a save warning appears, press **Esc** to return to work and save your file. To **turn off and lose unsaved changes** at that warning, release all keys, wait half a second and tap **X**.
 
 **Lights.** Use **Alt+,** to dim the screen and **Alt+.** to brighten it again. A compatible BIOS lets you turn the light off. Some older versions stop at 16. A: keeps the last visible level. **Alt+Space** adjusts the keyboard light. Waking restores a visible screen and the previous keyboard light. Restarting leaves the keyboard light off.
 

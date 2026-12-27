@@ -19,7 +19,7 @@ Use a writable FAT32 card. Put the menu file for your module at the card root. T
 2. Insert the card and hold **F1** at power-on. Use the arrows to select the **PicoLua.uf2** file. **Run** starts the current OS from flash.
 3. For **Review**, press **Enter** and check **Leaving** and **Starting**. If the current OS has no storage declaration and you still need its files, press **Esc** and export them first. Confirm the switch with the key shown. Leave the card in until restart and use it again when switching back.
 
-For optional French help, copy [i18n.fr.txt](help/i18n.fr.txt) to `B:/PicoLua/i18n.fr.txt`. Press **L** in **F1** help to change languages.
+For French help and interface messages, copy the matching [i18n.fr.txt](help/i18n.fr.txt) to `B:/PicoLua/i18n.fr.txt`. Press **L** in **F1** help to change languages, then **Esc** to return. English is built in.
 
 ## Usage
 

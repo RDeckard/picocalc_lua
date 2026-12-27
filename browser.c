@@ -1,8 +1,10 @@
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
 
 #include "browser.h"
+#include "drivers/ui.h"
 #include "drivers/fs.h"
 #ifndef PC_STORAGE
 #define PC_RAW_FS
@@ -132,18 +134,20 @@ static void write_text(const char *text) {
 #define GOLD "\033[93m"
 #define SELECT "\033[7m"
 
-// Only F1 can use the extra glyphs. Never feed an SD name to
+// Only F1 and validated messages use extra glyphs. Never feed an SD name to
 // the escape parser or use these display bytes for filesystem operations.
+static bool translated_text(const char *text);
 static void field(int x, int y, int width, const char *style, const char *text) {
+    bool accents = term_help_active || translated_text(text);
     char line[256];
     if (width <= 0) return;
     if (width > (int)sizeof line) width = sizeof line;
     int i = 0;
     while (*text && i < width) {
         unsigned char c = *text++;
-        line[i++] = (c >= 32 && c < 127) || (term_help_active && help_cell(c)) ? c : '?';
+        line[i++] = (c >= 32 && c < 127) || (accents && help_cell(c)) ? c : '?';
     }
-    if (*text) line[width - 1] = '>';
+    if (*text && !accents) line[width - 1] = '>';
     memset(line + i, ' ', width - i);
     term_set_pos(x, y);
     write_text(style);
@@ -183,8 +187,8 @@ static void draw_panel(const Browser *b, const List *list, int side, int old, bo
         int y = i - top + 1;
         if (i >= list->count) {
             if (i && cleared) break;
-            if (!i && list->offline) field(x, y, width, GOLD, list->offline);
-            else field(x, y, width, "", !i ? "(empty)" : "");
+            if (!i && list->offline) field(x, y, width, GOLD, ui_text(list->offline));
+            else field(x, y, width, "", !i ? ui_text("(empty)") : "");
             continue;
         }
         const char *item = list->items[i];
@@ -204,7 +208,7 @@ static void draw(const Browser *b, const List *lists) {
     const char *actions = b->width >= 38 ? "F1 Help F2 Copy F3 List F4 Edit F5 Run" :
                           b->width >= 32 ? "F1Help F2Cpy F3List F4Edit F5Run" :
                           b->width >= 16 ? "F1 Help  F2 Copy" : "F1 Help";
-    const char *files = b->width >= 48 ? "N New  R/F6 Rename  K/F7 Mkdir  Del  A Int  B SD" :
+    const char *files = b->width >= 48 ? "N New  R Rename  K Mkdir  Del Delete  A Int B SD" :
                         b->width >= 37 ? "N New  R Ren  K Mkdir  Del  A/B Drive" :
                         b->width >= 27 ? "N New R Ren K Mkdir A/B Del" :
                         "A Int  B SD";
@@ -251,22 +255,26 @@ static int next_key(const Browser *b, const char *name, const char *message) {
         return keyboard_getchar();
     }
     if (recovery_advice(message)) {
+        message = ui_text(message);
         term_clear();
         for (int row = 0; *message; row++) {
             int n = (int)strlen(message);
             if (n > b->width) n = b->width;
-            char line[sizeof restore_failed];
-            if (n >= (int)sizeof line) n = sizeof line - 1;
-            memcpy(line, message, n);
-            line[n] = 0;
-            field(0, row, n, GOLD, line);
+            int more = message[n];
+            if (more && !translated_text(message)) {
+                char line[sizeof restore_failed];
+                if (n >= (int)sizeof line) n = sizeof line - 1;
+                memcpy(line, message, n);
+                line[n] = 0;
+                field(0, row, n, GOLD, line);
+            } else field(0, row, n, GOLD, message);
             message += n;
         }
         field(0, b->rows + 3, b->width, SELECT, "Esc Back");
         while (keyboard_getchar() != KEY_ESC) {}
         return 0;
     }
-    status(b, GOLD, message);
+    status(b, GOLD, ui_text(message));
     notice.browser = b;
     notice.name = name;
     notice.since = standby_ms();
@@ -315,9 +323,9 @@ static const char *list_file(const Browser *b, const char *path, const char *nam
             field(0, row, width, "", line);
             col = 0;
         }
-        if (!f_size(&file)) field(0, 1, width, "", "(empty file)");
-        field(0, b->rows + 3, b->width, GOLD, !col && f_eof(&file) ?
-              "End - any key to return" : "Any key: next page   Esc: back");
+        if (!f_size(&file)) field(0, 1, width, "", ui_text("(empty file)"));
+        field(0, b->rows + 3, b->width, GOLD, ui_text(!col && f_eof(&file) ?
+              "End - any key to return" : "Any key: next page   Esc: back"));
         if (keyboard_getchar() == KEY_ESC) break;
     } while (col || !f_eof(&file));
     f_close(&file);
@@ -325,7 +333,12 @@ static const char *list_file(const Browser *b, const char *path, const char *nam
 }
 
 static bool input_name(const Browser *b, const char *prompt, char *name) {
-    int len = 0, start = strlen(prompt), room = b->width - start;
+    char label[16];
+    snprintf(label, sizeof label, "%s: ", ui_text(prompt));
+    prompt = label;
+    int len = 0, start = strlen(prompt);
+    if (start >= b->width) start = b->width - 1;
+    int room = b->width - start;
     field(0, b->rows + 1, start, GOLD, prompt);
     for (;;) {
         name[len] = 0;
@@ -433,12 +446,16 @@ static const char *move_cursor(const Browser *b, List *list, int key) {
 
 // Keep the end of the name and the confirmation visible even on narrow screens.
 static bool confirm(const Browser *b, const char *verb, const char *path) {
+    char label[16];
+    snprintf(label, sizeof label, "%s ", ui_text(verb));
+    verb = label;
     const char suffix[] = "? [Y/N]";
+    const char *choice = ui_text(b->width >= 30 ? "Y Yes   N No   Esc Cancel" : "Y Yes  N No");
+    field(0, b->rows + 3, b->width, SELECT, choice);
     int start = strlen(verb), end = b->width - (int)strlen(suffix);
     if (start + 4 > end) {
         status(b, GOLD, verb);
         field(0, b->rows + 2, b->width, GOLD, tail(path, b->width));
-        field(0, b->rows + 3, b->width, GOLD, suffix);
     } else {
         status(b, GOLD, verb);
         if ((int)strlen(path) > end - start) {
@@ -486,7 +503,7 @@ static const char *copy_to(const Browser *b, const char *src, const char *dir, c
     FILINFO info;
     FRESULT result = f_stat(dest, &info);
     if (result == FR_NO_FILE) {
-        status(b, GOLD, "Copying...");
+        status(b, GOLD, ui_text("Copying..."));
         return fs_copy_file(src, dest, block, sizeof block);
     }
     if (result != FR_OK) return fs_error_strings[result];
@@ -496,7 +513,7 @@ static const char *copy_to(const Browser *b, const char *src, const char *dir, c
     if (strcasecmp(info.fname, name)) return "Name conflicts with a FAT alias";
     if (!join(dest, dir, info.fname)) return "Path too long";
     WORD before = fs_mount_id();
-    if (!confirm(b, "Overwrite ", dest)) return copy_cancel;
+    if (!confirm(b, "Overwrite", dest)) return copy_cancel;
     if ((!pc_internal(src) || !pc_internal(dest)) &&
         ((disk_status(0) & STA_NOINIT) || before != fs_mount_id())) return "SD changed. Check both panes";
 
@@ -504,7 +521,7 @@ static const char *copy_to(const Browser *b, const char *src, const char *dir, c
     const char *error = spare_name(dir, "TMP", temp);
     if (!error) error = spare_name(dir, "BAK", old);
     if (error) return error;
-    status(b, GOLD, "Copying...");
+    status(b, GOLD, ui_text("Copying..."));
     error = fs_copy_file(src, temp, block, sizeof block);
     if (error) return error;
     result = f_rename(dest, old);
@@ -552,7 +569,7 @@ static const char *modify(Browser *b, List *lists, int key, char *path) {
             if (!strncasecmp(src, there->dir, n) && there->dir[n] == '/')
                 return "Folder open in other pane";
         }
-        if (!confirm(b, "Delete ", src)) return delete_cancel;
+        if (!confirm(b, "Delete", src)) return delete_cancel;
         if (changed(here, &lists[b->active])) return "SD changed. Check selection";
         // FatFs refuses non-empty directories. No recursive deletion.
         FRESULT result = f_unlink(src);
@@ -562,7 +579,7 @@ static const char *modify(Browser *b, List *lists, int key, char *path) {
         message = "Deleted";
     } else {
         bool create = key == 'n';
-        const char *prompt = create ? "New file: " : rename ? "Rename: " : "Mkdir: ";
+        const char *prompt = create ? "New file" : rename ? "Rename" : "Mkdir";
         if (!input_name(b, prompt, name)) return name_cancel;
         if (changed(here, &lists[b->active])) return "SD changed. Check selection";
         int n = strlen(name);
@@ -659,6 +676,7 @@ static Action pick(Browser *b, List *lists, char *path, const char *message) {
             message = reload(b, lists, NULL);
         } else if (key == KEY_F1) {
             show_help("Files", files_lines, 0);
+            ui_view(true);
             draw(b, lists);
         } else if (changed(loc, list) ||
                    (key == KEY_F2 && changed(&b->side[1-side], &lists[1-side]))) {
@@ -731,7 +749,9 @@ void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char 
             return;
         }
         char path[FF_MAX_LFN + 1];
+        ui_view(true);
         Action action = pick(&b, lists, path, message);
+        ui_view(false);
         free(lists);
         term_clear();
         if (action == EXIT_FM) return;
@@ -741,9 +761,11 @@ void sd_browser(bool (*is_script)(const char *), const char *(*edit)(const char 
             keyboard_flush();
             fm_remember(path);
             run(path);
-            field(0, term_get_height() - 1, term_get_width(), GOLD, "Press any key to return to FM");
+            ui_view(true);
+            field(0, term_get_height() - 1, term_get_width(), GOLD, ui_text("Press any key to return to FM"));
             keyboard_flush();
             keyboard_wait_ex(true, true);
+            ui_view(false);
             message = NULL;
         }
     }
@@ -764,12 +786,14 @@ void fm_prompt(int key, bool (*script)(const char *), const char *(*edit)(const 
         sd_browser(script, edit, run);
     } else if (key == 3) {
         Browser viewer = {.width = width, .rows = height - 4};
+        ui_view(true);
         const char *error = list_file(&viewer, recent, recent);
+        ui_view(false);
         term_clear();
-        if (error) { write_text(error); write_text("\n"); }
+        if (error) ui_puts(error);
     } else if (key == 4) {
         const char *error = edit(recent);
-        if (error) { write_text(error); write_text("\n"); }
+        if (error) ui_puts(error);
     } else if (key == 5) {
         term_clear();
         keyboard_flush();

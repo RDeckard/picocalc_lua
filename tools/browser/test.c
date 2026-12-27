@@ -9,12 +9,13 @@ bool session_available(void) { return internal_ready(); }
 #include <string.h>
 #include <strings.h>
 #include "browser.h"
+#include "drivers/ui.h"
 #include "drivers/fs.h"
 #include "drivers/keyboard.h"
 #include "drivers/term.h"
 #include "diskio.h"
 
-bool term_help_active;
+bool term_help_active, term_ui_active;
 static bool english = true;
 bool session_help_english(void) { return english; }
 bool session_set_help_english(bool value) { english = value; return true; }
@@ -154,7 +155,10 @@ input_event_t keyboard_wait_ex(bool nomod, bool pressed) {
     if (screen[0][0] == 'L' && width == 53) {
         assert(screen[0][26] == '|' && screen[0][27] == 'R');
         assert(strstr(screen[height - 2], "F1 Help F2 Copy F3 List F4 Edit F5 Run"));
-        assert(strstr(screen[height - 1], "K/F7 Mkdir") && strstr(screen[height - 1], "Del"));
+        if (!pressed)
+            assert(strstr(screen[height - 1], "Y Yes   N No   Esc Cancel"));
+        else
+            assert(strstr(screen[height - 1], "R Rename  K Mkdir  Del Delete"));
     }
     if (next->before) {
         const char *want = next->before;
@@ -583,6 +587,12 @@ int main(void) {
     next = (Step[]){{'L', "@0 L FR"}, {KEY_ESC, "@4 Enregistrer le fichier"}, {0, NULL}};
     fm_editor_help();
     assert(!next->key && !english && !term_help_active);
+    // Unlike the command labels, confirmations follow the F1 selection.
+    assert(ui_available() && !strcmp(ui_text("Delete"), "Supprimer"));
+    assert(!strcmp(ui_text("Y Yes  N No"), "Y Oui  N Non"));
+    assert(!strcmp(ui_text("Y Yes   N No   Esc Cancel"), "Y Oui   N Non   Esc Annuler"));
+    assert(!strcmp(ui_text("Powering off..."), "Extinction..."));
+    assert(!strcmp(ui_text("Unlisted"), "Unlisted"));
     // A clipped first page cannot replace the built-in reference.
     assert(f_open(&pack, path, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK);
     assert(f_write(&pack, "PicoLua help 1 fr", 17, &written) == FR_OK && written == 17);
@@ -590,6 +600,8 @@ int main(void) {
     next = (Step[]){{KEY_ESC, "@3 Help at any time"}, {0, NULL}};
     fm_line_help(0);
     assert(!next->key && !term_help_active);
+    ui_load();
+    assert(!ui_available() && !strcmp(ui_text("Delete"), "Delete"));
     puts("PASS SD help: FAT long name, context, fallback, examples, grey shortcuts and language choice");
     puts("PASS prompt keys: no file, script, text, deletion, removal and remount");
     puts("PASS FM: navigation, help, run, list, edit, mkdir, rename, delete, copy, recovery, full card");

@@ -1,3 +1,4 @@
+#include "drivers/ui.h"
 #include <stdio.h>
 #include <strings.h>
 #include <string.h>
@@ -319,6 +320,7 @@ void lua_main() {
 	modules_register_wrappers(L);
 	int mounted = fs_mount();
     session_begin();
+    ui_load();
 
 	const char* startup_font = mounted ? first_on_card(STARTUP_FONTS) : NULL;
 	if (startup_font) lcd_load_font(startup_font);
@@ -336,13 +338,13 @@ void lua_main() {
 		}
 		// waits, so that the message can be read and a fault in the startup file does not
 		// restart the device over and over unseen
-		printf("Press a key to go on.\n");
+		ui_puts("Press a key to go on.");
 		keyboard_flush();
 		keyboard_wait_ex(true, true);
 	}
 
 	if (mounted) {
-		printf("\x1b[92mSD card mounted!\x1b[m\n");
+		printf("\x1b[92m%s!\x1b[m\n", ui_text("SD card mounted"));
 		if (!fs_crc_checked()) printf("\x1b[93mThis card refuses CRC checks, so reads are unchecked\x1b[m\n");
 
 		const char* startup_file = session_resume() ? NULL : first_on_card(STARTUP_FILES);
@@ -356,11 +358,12 @@ void lua_main() {
 		}
 	}
 
+    ui_puts("F1 Help   Power for lights");
     if (session_resume()) {
         extern const char session_sentinel[];
         const char *why=start_editor(L,session_sentinel);
         lua_post_script(L);
-        if (why) puts(why);
+        if (why) ui_puts(why);
     }
 
     while (1) {

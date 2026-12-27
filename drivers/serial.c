@@ -195,7 +195,7 @@ void serial_cell(int col, int row, u16 fg, u16 bg, char c) {
 	if (!enabled) return;
 	move(col, row);
 	colours(fg, bg);
-	if (term_help_active && help_cell(c)) {
+	if ((term_help_active || term_ui_active) && help_cell(c)) {
 		unsigned i = ((unsigned char)c - HELP_FIRST) * 2;
 		put_char(HELP_LETTERS[i]);
 		put_char(HELP_LETTERS[i + 1]);

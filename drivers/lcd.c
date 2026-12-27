@@ -529,6 +529,8 @@ font_t font = {
 static const u8 default_glyphs[] = DEFAULT_GLYPHS;
 static u16 default_colorbuf[DEFAULT_GLYPH_WIDTH * DEFAULT_GLYPH_HEIGHT];
 
+static const u8 help_rows[HELP_COUNT][8];
+
 // Core 0, after the display FIFO has drained. Use the existing line buffer
 // and built-in font even if a script changed fonts or exhausted the heap.
 // Direct writes preserve both the terminal shadow and the app framebuffer.
@@ -554,7 +556,9 @@ void lcd_power_notice(const char *title, const char *advice, const char *back, c
                 int x = (width - (int)strlen(text) * DEFAULT_GLYPH_WIDTH * 2) / 2;
                 const u16 ink = row == 3 || (!row && back) ? warn : 0xffff;
                 while (*text && x >= 0 && x + DEFAULT_GLYPH_WIDTH * 2 <= width) {
-                    const u8 bits = default_glyphs[(u8)*text++ * DEFAULT_GLYPH_HEIGHT + scan];
+                    u8 c = *text++;
+                    const u8 bits = help_cell(c) ? help_rows[c - HELP_FIRST][scan] :
+                        default_glyphs[c * DEFAULT_GLYPH_HEIGHT + scan];
                     for (int bit = 0; bit < DEFAULT_GLYPH_WIDTH; ++bit, x += 2)
                         if (bits & (0x80 >> bit)) lcd_tmpbuf[x] = lcd_tmpbuf[x + 1] = ink;
                 }

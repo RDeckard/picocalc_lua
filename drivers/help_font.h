@@ -1,7 +1,7 @@
 #pragma once
 
 // Two UTF-8 bytes per entry, one 6 x 8 cell on the LCD. These indices
-// are private to the F1 viewer. The normal font keeps all 256 glyphs.
+// are private to help and UI messages. The normal font keeps all 256 glyphs.
 #define HELP_LETTERS "àèùÀÈÙéÉâêîôûÂÊÎÔÛäëïöüÿÄËÏÖÜŸçÇœŒæÆ«»"
 #define HELP_ASCII "aeuAEUeEaeiouAEIOUaeiouyAEIOUYcCoOaA\"\""
 enum { HELP_FIRST = 128, HELP_COUNT = (sizeof HELP_LETTERS - 1) / 2 };

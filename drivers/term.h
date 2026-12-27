@@ -25,7 +25,7 @@ int term_palette_index(u16 colour);
 u16 term_palette_colour(int index);
 // sends the whole screen to the serial terminal again
 void term_serial_repaint();
-extern bool term_help_active;
+extern bool term_help_active, term_ui_active;
 void term_clear();
 bool term_redraw();
 void term_erase_line(int y);

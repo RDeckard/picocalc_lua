@@ -22,6 +22,9 @@ static const char *const prompt_lines[] = {
     "@",
     "",
     " bootloader   Open the OS menu on SD",
+    " Power        Lights for this OS",
+    " Alt+, dims the screen. Alt+. brightens it again.",
+    " Alt+Space sets the keyboard light (off at startup).",
     "",
     "#Try it",
     " Press Esc, then type at the prompt",
@@ -71,10 +74,11 @@ static const char *const files_lines[] = {
     " F4  E         Edit a script or text file",
     " F5            Run the saved script",
     " N             Create and edit a file",
-    " R   F6        Rename file",
-    " K   F7        Make folder",
+    " R             Rename a file (or use F6)",
+    " K             Make a folder (or use F7)",
     " Del           Delete file or empty folder",
-    " Y / N         Confirm / cancel",
+    " Y Yes         Confirm a deletion or overwrite",
+    " N No or Esc   Cancel (Enter cancels as well)",
     " Esc           Dismiss, cancel or exit FM",
     "",
     "#Copy to SD",
@@ -287,7 +291,7 @@ static const char *const power_lines[] = {
     " Drafts on A: survive. Variables are lost.",
     " A menu or save error keeps you here.",
     " You can also hold F1 while turning on.",
-    " The menu copies all of A: to the SD card,",
+    " Once confirmed, the menu copies all A: to SD,",
     " including saved drafts and preferences.",
     " B: files stay on the card. Use it to return.",
     "",
@@ -408,7 +412,9 @@ static void show_help(const char *title, const char *const *context, unsigned di
             int key = keyboard_getchar();
             if (key == KEY_ESC) {
                 term_help_active = false;
+                bool reload = !pack || session_help_english() != (messages == NULL);
                 free(pack);
+                if (reload) ui_load();
                 term_clear();
                 return;
             }
