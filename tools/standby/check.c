@@ -9,6 +9,8 @@ static enum controller model;
 static uint32_t now, last;
 static int lcd, kbd, state, checks, waits, off, frames, restores, keys;
 static bool low, claimed;
+static int lcd_cap, off_cap, lcd_writes, lcd_probes, off_probes;
+static bool bad_ack;
 
 uint32_t standby_ms(void) { return now; }
 void standby_delay_ms(uint32_t ms) { now += ms; }
@@ -34,15 +36,31 @@ static void check_interval(void) {
 }
 
 int standby_exchange(uint8_t reg, uint8_t arg) {
-	if (reg == 0x8e) {
-		assert(arg == 2);
-		++off;
+	if (reg == 0x28) {
+		++off_probes;
+		return off_cap;
+	}
+	if (reg == 0x8e || reg == 0xa8) {
+		assert(arg == 2 && reg == (off_cap == 0xa228 ? 0xa8 : 0x8e));
+		assert(++off == off_probes);
 		return -1; // lost acknowledgement
 	}
 	switch (reg) {
 	case 5: return model == NO_LIGHTS ? -1 : (lcd << 8) | 5;
 	case 10: return (kbd << 8) | 10;
+	case 0x29:
+		++lcd_probes;
+		return lcd_cap;
+	case 0xa9:
+		assert(lcd_cap == 0xb029 && !arg);
+		assert(++lcd_writes == lcd_probes);
+		lcd = 0;
+		return bad_ack ? 0x1029 : 0x0029;
 	case 0x85:
+		if (!arg) {
+			assert(lcd_cap != 0xb029);
+			assert(++lcd_writes == lcd_probes);
+		}
 		if (frames && ++restores == 1 && model == LOST_ARM) return -1;
 		if (frames && model == FAILED_RESTORE) return -1;
 		lcd = model == STOCK && !arg ? 16 : arg;
@@ -108,8 +126,29 @@ int main(void) {
 		if (model == LOST_ARM) assert(restores == 2);
 		if (model == FAILED_RESTORE) assert(restores == 3);
 	}
-	uint32_t start = now;
-	standby_poweroff();
-	assert(off == 1 && now - start == 7000);
+	// Both, either or neither; include stale echoes, wrong versions and timeouts.
+	const int lcd_replies[] = {0xb029, 0xb028, 0xb129, -1};
+	const int off_replies[] = {0xa228, 0xa229, 0xa328, -1};
+	model = BUS;
+	for (unsigned i = 0; i < 4; ++i) {
+		for (unsigned j = 0; j < 4; ++j) {
+			lcd_cap = lcd_replies[i];
+			off_cap = off_replies[j];
+			lcd = 0;
+			kbd = 64;
+			checks = frames = 0;
+			int n = lcd_writes;
+			assert(standby_run() && lcd == 16 && kbd == 64);
+			assert(lcd_writes == n + 1);
+			uint32_t start = now;
+			n = off;
+			standby_poweroff();
+			assert(off == n + 1 && now - start == 7000);
+		}
+	}
+	lcd_cap = 0xb029;
+	bad_ack = true;
+	frames = 0;
+	assert(!standby_run() && !frames && lcd == 16 && kbd == 64);
 	puts("Standby and power-off checks passed");
 }

@@ -12,6 +12,9 @@ static const uint8_t LCD = 0x05;
 static const uint8_t KEYBOARD = 0x0a;
 static const uint8_t FIFO = 0x09;
 static const uint8_t OFF = 0x0e;
+// Probe each optional command independently, immediately before use.
+static const uint8_t SHORT_OFF = 0x28;
+static const uint8_t LCD_OFF = 0x29;
 static const uint8_t WRITE = 0x80;
 static const uint16_t ON_OFF_PRESSED = 0x9101;
 static const int FIFO_CAPACITY = 31;
@@ -43,9 +46,10 @@ static int command(uint8_t cmd) {
 }
 
 static int darken() {
-	const int level = value(LCD | WRITE, 0);
-	// The stock firmware clamps a request for zero to its minimum.
-	if ((level != 0 && level != 16) || value(KEYBOARD | WRITE, 0) != 0) {
+	const bool explicit_off = value(LCD_OFF, 0) == 0xb0;
+	const int level = value((explicit_off ? LCD_OFF : LCD) | WRITE, 0);
+	// Only the legacy command may clamp zero to the stock minimum.
+	if ((level != 0 && (explicit_off || level != 16)) || value(KEYBOARD | WRITE, 0) != 0) {
 		return -1;
 	}
 	return level;
@@ -167,7 +171,8 @@ void standby_poweroff(void) {
 	// Stock 1.7 clamps a two-second request to six seconds. Even if the
 	// reply is lost, the controller may be counting down. Keep the bus
 	// and SD idle for the full interval and never resend the command.
-	standby_exchange(OFF | WRITE, 2);
+	const uint8_t reg = value(SHORT_OFF, 0) == 0xa2 ? SHORT_OFF : OFF;
+	standby_exchange(reg | WRITE, 2);
 	standby_delay_ms(7000);
 }
 
