@@ -55,45 +55,31 @@ keyboard_callback_t idle_callback = NULL;
 static int keyboard_modifiers;
 
 static int i2c_kbd_write(unsigned char* data, int size) {
-	if (atomic_load(&i2c_in_use) == true) return 0;
-	atomic_store(&i2c_in_use, true);
-	int retval = i2c_write_timeout_us(KBD_MOD, KBD_ADDR, data, size, false, I2C_TIMEOUT);
-	atomic_store(&i2c_in_use, false);
-	if (retval == PICO_ERROR_GENERIC || retval == PICO_ERROR_TIMEOUT) {
-		printf("i2c_kbd_write: i2c write error\n");
-		return 0;
-	}
-	return 1;
+	return i2c_write_timeout_us(KBD_MOD, KBD_ADDR, data, size, false, I2C_TIMEOUT) == size;
 }
 
 static int i2c_kbd_read(unsigned char* data, int size) {
-	if (atomic_load(&i2c_in_use) == true) return 0;
-	atomic_store(&i2c_in_use, true);
-	int retval = i2c_read_timeout_us(KBD_MOD, KBD_ADDR, data, size, false, I2C_TIMEOUT);
-	atomic_store(&i2c_in_use, false);
-	if (retval == PICO_ERROR_GENERIC || retval == PICO_ERROR_TIMEOUT) {
-		printf("i2c_kbd_read: i2c read error\n");
-		return 0;
-	}
-	return 1;
+	return i2c_read_timeout_us(KBD_MOD, KBD_ADDR, data, size, false, I2C_TIMEOUT) == size;
 }
 
-static int i2c_kbd_command(unsigned char command) {
-	return i2c_kbd_write(&command, 1);
+// The keyboard timer and the battery reader share the selected register.
+// Never wait in the timer for a transfer it may have interrupted.
+static int i2c_kbd_register(unsigned char reg) {
+	if (atomic_exchange(&i2c_in_use, true)) return -1;
+	unsigned char reply[2];
+	bool ok = i2c_kbd_write(&reg, 1) && i2c_kbd_read(reply, 2);
+	atomic_store(&i2c_in_use, false);
+	return ok ? (reply[1] << 8) | reply[0] : -1;
 }
 
 static int i2c_kbd_queue_size() {
-	if (!i2c_kbd_command(REG_ID_KEY)) return 0; // Read queue size 
-	unsigned short result = 0;
-	if (!i2c_kbd_read((unsigned char*)&result, 2)) return 0;
-	return result & 0x1f; // bits beyond that mean something different
+	int result = i2c_kbd_register(REG_ID_KEY);
+	return result < 0 ? 0 : result & 0x1f;
 }
 
 static unsigned short i2c_kbd_read_key() {
-	if (!i2c_kbd_command(REG_ID_FIF)) return 0;
-	unsigned short result = 0;
-	if (!i2c_kbd_read((unsigned char*)&result, 2)) return KEY_NONE;
-	return result;
+	int result = i2c_kbd_register(REG_ID_FIF);
+	return result < 0 ? KEY_NONE : result;
 }
 
 static void update_modifiers(unsigned short value) {
@@ -357,9 +343,8 @@ int keyboard_init() {
 }
 
 int get_battery(bool* charging) {
-	if (!i2c_kbd_command(REG_ID_BAT)) return -1;
-	int result = 0;
-	if (!i2c_kbd_read((unsigned char*)&result, 2)) return -1;
+	int result = i2c_kbd_register(REG_ID_BAT);
+	if (result < 0) return -1;
 	result >>= 8;
 	if (charging) *charging = (result & 1<<7) != 0;
 	return result & ~(1<<7);
